@@ -1,0 +1,16 @@
+work/
+portable/
+evidence/
+试听/
+*.exe
+*.dll
+*.lib
+*.pdb
+*.obj
+*.wav
+*.raw
+*.flac
+*.m4a
+*.mp3
+*.zip
+*.log
