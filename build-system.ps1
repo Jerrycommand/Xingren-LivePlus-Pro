@@ -14,7 +14,7 @@ if($LASTEXITCODE){throw "Icon compiler failed"}
 if($LASTEXITCODE){throw "Icon build failed"}
 $common=@('/nologo','/win32icon:work\Xingren.ico','/platform:x64','/codepage:65001','/optimize+','/target:winexe','/win32manifest:src\app.manifest','src\Brand.cs','src\Appearance.cs','src\Frame.cs','src\Polish.cs','src\UI.cs','src\Wasapi.cs')
 $assets=@('/res:work\FrontRow3.dll,effect','/res:work\EqualizerAPO-x64-1.4.2.exe,EqualizerAPO-x64-1.4.2.exe','/res:work\EqualizerAPO-src-1.4.2.zip,EqualizerAPO-src-1.4.2.zip','/res:licenses\GPL-2.txt,GPL','/res:licenses\NOTICE.md,credits','/res:licenses\demo.txt,demo')
-$name=(-join [char[]](0x661f,0x7a14))+" Live+ 4 Preview"
-& $csc "/out:$name.exe" /unsafe /res:work\Aurora.dll,visuals @assets @common src\Studio.cs src\Surface.cs src\Layers.cs src\Stage.cs src\Glass.cs src\Motion.cs src\Listener.cs src\Mix.cs src\Probe.cs src\Setup.cs src\Deploy.cs src\Bus.cs src\Arena.cs src\Cinema.cs src\Display.cs src\Desk.cs src\Symbols.cs
+$name=(-join [char[]](0x661f,0x7a14))+" Live+ 4"
+& $csc "/out:$name.exe" /unsafe /res:work\Aurora.dll,visuals @assets @common src\Studio.cs src\Migration.cs src\Surface.cs src\Layers.cs src\Stage.cs src\Glass.cs src\Motion.cs src\Listener.cs src\Mix.cs src\Probe.cs src\Setup.cs src\Deploy.cs src\Bus.cs src\Arena.cs src\Cinema.cs src\Display.cs src\Desk.cs src\Symbols.cs
 if($LASTEXITCODE){throw "Control build failed"}
 Get-FileHash -LiteralPath "$name.exe" | Format-List Hash

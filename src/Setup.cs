@@ -7,7 +7,7 @@ internal sealed class Setup:Window {
     readonly ComboBox devices;
     Label state,note,one,detail;Button step1,step2;bool waiting;
     internal static string Saved=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"XingrenLive","Backup");
-    internal Setup():base("星稔 Live+ 4 Preview   ·   系统接入",702,548){
+    internal Setup():base("星稔 Live+ 4   ·   系统接入",702,548){
         L("系统接入",66,15,145,40,16,Paper,true);
         state=L("",214,18,415,36,10,Cool,true);state.TextAlign=ContentAlignment.MiddleRight;
         Line(70,646);
@@ -23,7 +23,7 @@ internal sealed class Setup:Window {
         L("请在 Windows 选择同一双声道耳机，使用共享模式并保留设备音频增强。",28,305,646,31,9.5f,Sub);
         note=L("",28,341,646,65,10,Warm);
         Line(415,646);
-        B("移除预览版",28,433,144,36,delegate{Guard(Remove);});
+        B("移除正式版",28,433,144,36,delegate{Guard(Remove);});
         B("卸载宿主",182,433,129,36,delegate{Guard(Uninstall);});
         B("导出宿主与源码",321,433,178,36,delegate{Guard(Export);});
         B("返回调音",511,433,161,36,Close);
@@ -46,14 +46,14 @@ internal sealed class Setup:Window {
             devices.Items.Add(names[i]);if(Key(i)==active)devices.SelectedIndex=i;
         }
         bool found=Deploy.Host("EqualizerAPO.dll")!=null;
-        state.Text=found?(active==Guid.Empty?"已找到宿主   ·   等待接入":"已配置预览版   ·   请在底栏确认信号"):"尚未安装宿主";
+        state.Text=found?(active==Guid.Empty?"已找到宿主   ·   等待接入":"已配置正式版   ·   请在底栏确认信号"):"尚未安装宿主";
         step1.Enabled=step1.Visible=!found;
         step2.Enabled=found;
         one.Text=found?"Equalizer APO 已就绪":"安装音频宿主";
-        detail.Text=found?"可以直接使用已安装的宿主。切换到预览版时会备份配置并保留其他处理。\n如需更换耳机，请先在宿主设备选择器中确认播放设备。":"内含 Equalizer APO 1.4.2 x64。安装会更改全机音频进程保护设置，需要管理员权限。\n只勾选耳机播放设备，录音设备保持原状。安装可能中断声音或要求重启。";
+        detail.Text=found?"可以直接使用已安装的宿主。切换到正式版时会备份配置并保留其他处理。\n如需更换耳机，请先在宿主设备选择器中确认播放设备。":"内含 Equalizer APO 1.4.2 x64。安装会更改全机音频进程保护设置，需要管理员权限。\n只勾选耳机播放设备，录音设备保持原状。安装可能中断声音或要求重启。";
         if(old&&found){
-            state.Text="已识别旧版   ·   可切换到 4 Preview";
-            note.Text=devices.SelectedIndex==0?"未找到原耳机。请先连接原耳机，或选择另一副已启用宿主的耳机。":"已选中旧版输出。请确认它连接的是耳机，先调低音量。\n接入后暂停旧版，点击「移除预览版」可恢复原配置。";
+            state.Text="已识别旧版   ·   可切换到 4";
+            note.Text=devices.SelectedIndex==0?"未找到原耳机。请先连接原耳机，或选择另一副已启用宿主的耳机。":"已选中旧版输出。请确认它连接的是耳机，先调低音量。\n接入后暂停旧版，点击「移除正式版」可恢复原配置。";
             return;
         }
         note.Text=!found?"请先阅读安装提示，再运行内置的官方向导。完成后点「刷新」。":
@@ -96,20 +96,20 @@ internal sealed class Setup:Window {
         using(var output=new Wasapi(k)){}
         var cfg=Deploy.Config;
         Deploy.Edit(File.ReadAllBytes(cfg),id,Deploy.Dll);
-        if(!Ok("请确认这是耳机的双声道输出\n\n"+devices.Text+"\n"+id.ToString("B")+"\n\n将备份宿主配置并只接入所选输出。已有旧版会暂停，移除预览版时恢复。其他自定义处理仍会叠加。需要管理员确认。\n\n新版默认开启响度匹配，可能比旧版响。请先调低系统音量。"))return;
+        if(!Ok("请确认这是耳机的双声道输出\n\n"+devices.Text+"\n"+id.ToString("B")+"\n\n将备份宿主配置并只接入所选输出。已有旧版会暂停，移除正式版时恢复。其他自定义处理仍会叠加。需要管理员确认。\n\n4 Preview 原厂预设会换成新版调音，自定值和响度设置保留。请先调低系统音量。"))return;
         if(!File.Exists(Deploy.Dll)||!File.Exists(Deploy.Data)||Deploy.Hash(File.ReadAllBytes(Deploy.Dll))!=Deploy.Hash(Deploy.Payload("effect")))Helper("--component-add");
         Deploy.Route(cfg,id,Deploy.Dll,Saved);
         RefreshList();Close();
     }
     void Remove(){
-        if(!Ok("将移除 4 Preview 插件，恢复切换前的旧版配置。保留宿主与备份。"))return;
+        if(!Ok("将移除 4 插件，恢复切换前的旧版配置。保留宿主与备份。"))return;
         string cfg=Deploy.Config;
         if(File.Exists(cfg))Deploy.Route(cfg,Guid.Empty,Deploy.Dll,Saved);
         if(Directory.Exists(Deploy.Root))Helper("--component-remove");
-        RefreshList();note.Text="已移除 4 Preview。之前暂停的旧版配置已恢复。";
+        RefreshList();note.Text="已移除 4。之前暂停的旧版配置已恢复。";
     }
     void Uninstall(){
-        if(File.Exists(Deploy.Dll)||Deploy.Bound(Deploy.Config)!=Guid.Empty)throw new IOException("请先移除预览版。");
+        if(File.Exists(Deploy.Dll)||Deploy.Bound(Deploy.Config)!=Guid.Empty)throw new IOException("请先移除正式版。");
         if(Deploy.Previous(Deploy.Config)!=Guid.Empty)throw new IOException("旧版仍在使用宿主，请先通过旧版面板处理。");
         var path=Deploy.Host("Uninstall.exe");
         if(path==null)throw new IOException("未找到卸载程序。可在 Windows 的已安装应用中检查。");
@@ -118,9 +118,9 @@ internal sealed class Setup:Window {
 }
 
 internal sealed class QuickGuide:Window {
-    internal QuickGuide(string renderer,bool connected,bool preview):base("星稔 Live+ 4 Preview   ·   使用帮助",734,566){
+    internal QuickGuide(string renderer,bool connected,bool preview):base("星稔 Live+ 4   ·   使用帮助",734,566){
         L("使用帮助",67,14,174,41,16,Paper,true);
-        var header=L("星稔 Live+    /    4 Preview",307,18,346,34,10,Sub);
+        var header=L("星稔 Live+    /    4",307,18,346,34,10,Sub);
         header.TextAlign=ContentAlignment.MiddleRight;
         Line(70,678);
         L("确认音效已生效",28,82,641,37,13,Paper,true);
@@ -132,11 +132,11 @@ internal sealed class QuickGuide:Window {
         L("调音与对比",28,203,316,37,12,Paper,true);
         L("舞台与视角",382,203,324,37,12,Paper,true);
         AddRow(28,250,"B","切换处理和原声");
-        AddRow(28,287,"顶部 A / B","切换两组临时调音");
+        AddRow(28,287,"顶部 A / B","对比两套调音与网络");
         AddRow(28,324,"Ctrl + S / O","导出或载入预设");
         AddRow(28,361,"滚轮","调节参数，按 Shift 微调");
         AddRow(28,398,"双击滑杆","恢复近场默认值");
-        AddRow(28,435,"1 / 2 / 3","调音台、智能调音、声位");
+        AddRow(28,435,"1 / 2 / 3","调音、切换网络、声位");
         AddRow(382,250,"F11","进出全屏声场");
         AddRow(382,287,"拖动 / 滚轮","旋转或缩放，点音响调声位");
         AddRow(382,324,"双击舞台","恢复默认视角");

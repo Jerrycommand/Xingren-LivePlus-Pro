@@ -1,5 +1,5 @@
-/* Front Row 3. Stereo in -> direct stereo + mirrored binaural sends.
-   No DSP allocations, file access, locks, FFT blocks or future samples. */
+/* Xingren Live+ 4. Stereo in -> direct stereo + mirrored binaural sends.
+   No DSP allocations, file access, locks or block-sized look-ahead. Wet guard: 15 samples. */
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -9,7 +9,7 @@
 #define RING 8192
 #define PI 3.141592653589793
 enum {ON, PUNCH, SUB, BODY, VOICE, SNAP, TAME, MATRIX, ROOM, WIDTH, HEIGHT, REAR, FOCUS, TRIM, AUTO, SOLO, COUNT};
-static const float standard[COUNT]={1,1.04,-2.3,1.85,2.95,1.18,.52,1,.82,1.02,.97,1.06,1.28,-4,1,0};
+static const float standard[COUNT]={1,0.93,-1.32,0.71,1.23,0.87,0.68,1,0.67,1.04,0.93,1.03,1.31,-3.26,1,0};
 static const float lowLimit[COUNT]={0,0,-6,-4,-3,0,0,0,0,.5,0,0,0,-12,0,0};
 static const float highLimit[COUNT]={1,2.5,6,6,6,2,2,1,2,1.5,2,2,2,0,1,3};
 static inline float clip(float a,float lo,float hi){return a<lo?lo:(a>hi?hi:a);}
@@ -51,14 +51,14 @@ typedef struct {
     Scene scene;
     int historyFrames,histIndex;
     float history[208][4],summary[4],balanceL,balanceR;
-    float leftEnergy,rightEnergy,cross,levelFilter;
+    float leftEnergy,rightEnergy,cross,levelFilter,impact,shortRate;
 } Dsp;
 typedef struct {float mix,delta,inpk,outpk,red,kick,attention;} Meter;
 static double sinc(double x){return fabs(x)<1e-7?1:sin(PI*x)/(PI*x);}
 static void init(Dsp *d,int fs){
     memset(d,0,sizeof *d);
     if(fs<32000||fs>192000)return;
-    d->fs=fs;d->lim=1;d->levelFilter=coeff(fs,120);
+    d->fs=fs;d->lim=1;d->levelFilter=coeff(fs,120);d->shortRate=coeff(fs,19);
     startBrain(&d->brain,fs);levelInit(&d->level,fs);
     for(int c=0;c<2;c++){
         Bands *b=&d->b[c];
@@ -137,7 +137,8 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         for(int j=0;j<4;j++)d->solo[j]+=d->kr*((j==(int)d->goal[SOLO])-d->solo[j]);
         for(int k=0;k<4;k++)br->from[k]+=d->kr*(br->to[k]-br->from[k]);
         follow(br,mid,side,p[AUTO],d->lim,d->thrust);
-        float *z=br->applied;
+        float *z=br->applied,*feel=br->mood;
+        float lift=feel[0],lead=feel[1],accent=feel[2];
         float x=step(&d->b[0].dc,mid),y=step(&d->b[1].dc,side);
         float up=step(&d->up,x),down=step(&d->down,x);
         float sub=clip(p[SUB]+z[0]*(1-.24f*d->thrust*p[AUTO]),-6,6);
@@ -156,18 +157,23 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         d->glare+=d->kg*(edge*edge+edgeS*edgeS-d->glare);
         float tame=p[TAME]*(.20f+.39f*p[AUTO]*sat(68*d->glare/(d->all+1e-6f)-.30f));
         tame=clip(tame-z[3]*.177f,-.17f,.93f);
-        float drive=p[SNAP]*p[AUTO]*d->transient*(1-.46f*br->guard);
+        float drive=p[SNAP]*p[AUTO]*d->transient*(1-.46f*br->guard)*(1+.065f*accent+.07f*lift+.32f*feel[5]);
         float kick=step(&d->b[0].kick,x)-x, bass=step(&d->b[0].lp,x);
         float body=step(&d->b[0].chest,x)-x,vocal=step(&d->b[0].presence,x)-x;
         float bside=step(&d->b[1].chest,y)-y,vside=step(&d->b[1].presence,y)-y;
         /* Direct centre is never sent through a delayed cross-channel path. */
         float attack=p[PUNCH]*hit*(.82f-.15f*depth)*(1-.32f*br->guard)-.12f*depth*p[AUTO];
+        // Preserve the leading edge. Reduce boom from sustained 78 Hz energy.
+        d->impact+=d->shortRate*(hit-d->impact);
+        float outline=sat((hit-d->impact)*2.1f);
+        float shape=clip(-.77f*br->flare*(1-outline)-.13f*accent+.35f*feel[5]+1.34f*br->trimmed[2]+.075f*lift,-.91f,.62f);
+        attack*=1+shape*p[AUTO];
         float shade=clip(.105f*z[4]-.061f*z[3],-.22f,.25f);
         float air=step(&d->b[0].air,x)-x,airS=step(&d->b[1].air,y)-y;
         float main=x+kick*attack+body*(.65f*p[BODY]+.15f*drive+.119f*z[1])+shade*air
-                  +vocal*(p[VOICE]+.24f*drive+.148f*z[2])+tame*edge;
+                  +vocal*(p[VOICE]+.24f*drive+.148f*z[2]+.005f*lead+.13f*feel[4]+.49f*br->trimmed[1]-.008f*lift)+tame*edge;
         float lateral=(y*(1-.055f*p[FOCUS])+bside*(1.6f*p[BODY]+.32f*drive+.102f*z[1])
-                      +vside*(.48f*p[VOICE]-.105f*p[FOCUS]+.22f*drive+.072f*z[2])+tame*edgeS+shade*airS)*p[WIDTH]*(1+.11f*z[5]);
+                      +vside*(.48f*p[VOICE]-.105f*p[FOCUS]+.22f*drive+.072f*z[2])+tame*edgeS+shade*airS)*p[WIDTH]*(1+.11f*z[5])*(1+.053f*lift-.040f*lead);
         d->ptr=(d->ptr-1)&(RING-1);int idx=d->ptr;
         d->ring[0][idx]=d->ring[0][idx+RING]=mhi;
         d->ring[1][idx]=d->ring[1][idx+RING]=shi;
@@ -179,6 +185,7 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         sc->direct+=d->kr*(direct-sc->direct);
         float nearGain=(1-.36f*p[FOCUS])*clip(1-.63f*drive-.21f*hit,.12f,1);
         float wet=p[MATRIX]*p[ROOM]*clip(1-.28f*drive-.64f*br->from[2]*br->duck*p[AUTO],.18f,1);
+        wet*=clip(1+.19f*lift-.16f*lead-.095f*accent,.60f,1.33f);
         float mm=sc->direct*main,ss=sc->direct*lateral;
         if(p[MATRIX]>.0001f){
             const float mg[]={.077f,.038f,.027f,.019f,.014f,.022f,.016f,.012f};
@@ -207,6 +214,9 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         }
         float balance=br->from[3];
         float gain=normalizeStereo(&d->level,l,r,mm+ss,mm-ss,p[TRIM],sc->listen>.002f||sc->solo||d->goal[SOLO]>.5f,d->kr);
+        // Bounded correction of the live vs source phrase envelope after long-term matching.
+        gain*=1+clip(.15f*feel[3]+.32f*br->trimmed[0],-.105f,.094f);
+        gain*=1+d->level.mask*br->participation*d->level.fine;
         gain+=(p[TRIM]-gain)*sc->listen;
         float a=(mm+ss)*gain*(1-fmaxf(0,balance)),b=(mm-ss)*gain*(1+fminf(0,balance));
         float peak=fmaxf(fabsf(a),fabsf(b));
@@ -218,6 +228,8 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         float dl=d->dry*l,dr=d->dry*r;
         a*=d->lim;b*=d->lim;
         d->lim*=intersample(&d->level,&a,&b);
+        monitorMatch(&d->level,a,b,br->participation,sc->listen>.002f);
+        observeWet(br,a,b,sc->listen>.002f);
         float left=q==0?dl:dl+q*(a-dl),right=q==0?dr:dr+q*(b-dr);
         ol[i]=left;orr[i]=right;
         d->leftEnergy+=d->levelFilter*(left*left-d->leftEnergy);

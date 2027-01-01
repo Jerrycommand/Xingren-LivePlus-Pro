@@ -2,7 +2,9 @@
    Follows the energy *ratio* of parallel paths. Gain is shared by L and R.
    This is not an integrated BS.1770 meter. Verify files independently. */
 typedef struct {
-    BQ pre[4],hp[4];
+    BQ pre[6],hp[6];
+    double inPower,played,latest;
+    float targetFine,fine,tracking,integrate;
     double dry,wet;
     float rate,speed,desired,gain,mask,enabled,offset,trim,shown,peakHold;
     int hop,left,pos,keep,settle;
@@ -17,7 +19,8 @@ static void levelInit(EqualLevel *v,int fs){
              2*(k*k-1)/a,(1-k/q+k*k)/a,0,0};
     k=tan(PI*38.13547087602444/fs);q=.5003270373238773;a=1+k/q+k*k;
     BQ hp={1,-2,1,2*(k*k-1)/a,(1-k/q+k*k)/a,0,0};
-    for(int i=0;i<4;i++){v->pre[i]=pre;v->hp[i]=hp;}
+    v->tracking=coeff(fs,650);v->integrate=coeff(fs,500);
+    for(int i=0;i<6;i++){v->pre[i]=pre;v->hp[i]=hp;}
     v->speed=coeff(fs,85);v->retarget=coeff(fs,18);v->rate=coeff(fs,370);
     v->gain=v->desired=.85f;v->mask=v->enabled=v->offset=v->trim=v->peakHold=1;
     v->hop=v->left=fs/100;
@@ -37,6 +40,7 @@ static inline double weighted(EqualLevel *v,int i,float x){
 }
 static inline float normalizeStereo(EqualLevel *v,float l,float r,float a,float b,float manual,int audition,float ramp){
     double ref=weighted(v,0,l)+weighted(v,1,r);
+    v->latest=ref;
     double mix=weighted(v,2,a)+weighted(v,3,b);
     if(!audition){
         v->dry+=v->rate*(ref-v->dry);
@@ -54,6 +58,25 @@ static inline float normalizeStereo(EqualLevel *v,float l,float r,float a,float 
     v->trim+=ramp*(v->offset-v->trim);
     v->shown=manual+v->mask*(v->gain*v->trim-manual);
     return v->shown;
+}
+// Slow, bounded K-weighted post-limiter compensation for Gen 2. The dry path
+// is never touched. No adjustment during solo, manual gain, or virtual silence.
+static inline void monitorMatch(EqualLevel *v,float a,float b,float strength,int solo){
+    double energy=weighted(v,4,a)+weighted(v,5,b);
+    int eligible=!solo && v->enabled>.5f && strength>.02f;
+    if(eligible){
+        double target=v->latest*v->trim*v->trim;
+        v->inPower+=v->tracking*(target-v->inPower);
+        v->played+=v->tracking*(energy-v->played);
+    }
+    if(v->left==v->hop){
+        if(!eligible||v->inPower<1e-5||v->played<1e-6)v->targetFine=0;
+        else{
+            float diff=sqrt(v->inPower/v->played)-1;
+            v->targetFine=clip(.93f*v->fine+.46f*clip(diff,-.15f,.15f),-.043f,.108f);
+        }
+    }
+    v->fine+=v->integrate*(v->targetFine-v->fine);
 }
 static inline float levelProtect(EqualLevel *v,float peak,float legacy){
     // Smooth slope at the knee. Only the larger channel sets the gain.

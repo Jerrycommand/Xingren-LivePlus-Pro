@@ -16,7 +16,7 @@ internal sealed partial class Studio {
     readonly List<Hit> items=new List<Hit>();
     class Hit {internal RectangleF r;internal float rail,len;internal Action a;internal int key;internal string hint;}
     Hit drag,hover;float start,origin;
-    const int Orbit=100,Channel=101,Headroom=102;
+    const int Orbit=100,Channel=101,Headroom=102,Emotion=103;
     void Zone(float x,float y,float w,float h,Action click,int key=-1,string hint=""){
         if(inSpace){x=SpaceX(x);y=SpaceY(y);w*=enlarge;h*=enlarge;}
         items.Add(new Hit{r=new RectangleF(x,y,w,h),a=click,key=key,hint=hint});
@@ -31,14 +31,15 @@ internal sealed partial class Studio {
         if(h!=null&&h.key==Orbit&&!motion)Invalidate();
         if((h==null)!=(hover==null)||(h!=null&&hover!=null&&h.r!=hover.r)){hover=h;Invalidate();}
     }
-    float Low(int k){return k==Headroom?-12:k==Channel?-24:Mix.Lo[k];}
-    float High(int k){return k==Headroom?0:k==Channel?6:Mix.Hi[k];}
+    float Low(int k){return k==Emotion?0:k==Headroom?-12:k==Channel?-24:Mix.Lo[k];}
+    float High(int k){return k==Emotion?1.5f:k==Headroom?0:k==Channel?6:Mix.Hi[k];}
     static float Db(double v){return (float)(20*Math.Log10(Math.Max(v,1e-7)));}
-    float Value(int k){return k==Headroom?levelTrim:k==Channel?Math.Max(-24,Db(mix.gains[selected])):mix.Get(k);}
+    float Value(int k){return k==Emotion?expression:k==Headroom?levelTrim:k==Channel?Math.Max(-24,Db(mix.gains[selected])):mix.Get(k);}
     static string Signed(double v){return v.ToString("+0.0;-0.0;0.0");}
     void Apply(int k,float v){
         v=Math.Max(Low(k),Math.Min(High(k),v));
-        if(k==Headroom)levelTrim=v;
+        if(k==Emotion)expression=v;
+        else if(k==Headroom)levelTrim=v;
         else if(k==Channel)mix.gains[selected]=(float)Math.Pow(10,v/20);
         else mix.Put(k,v);
         bank=Bank();Send();
@@ -69,7 +70,7 @@ internal sealed partial class Studio {
             if(q.a!=null){Trigger(px,py);q.a();hover=null;Invalidate();return;}
             if(e.Clicks>=2){
                 if(q.key==Orbit){View(false);Invalidate();}
-                else Apply(q.key,q.key>=Channel?0:Mix.Preset(0).Get(q.key));
+                else Apply(q.key,q.key==Emotion?1:q.key>=Channel?0:Mix.Preset(0).Get(q.key));
                 return;
             }
             if(q.key!=Orbit&&(q.len<=0||px<q.rail-7||px>q.rail+q.len+7))return;

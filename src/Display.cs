@@ -105,13 +105,14 @@ internal sealed partial class Studio {
     void ResetDisplay(){
         lastPeak=-10000;displayOn=false;sourceCursor=-1;traceCount=0;traceCursor=0;
         displayVol=displayKick=leftVol=rightVol=0;
-        foreach(float[] a in new[]{trace,cycle,energy,monitorDrive,slowDrive,numbers,average})Array.Clear(a,0,a.Length);
+        foreach(float[] a in new[]{trace,cycle,gestures,energy,monitorDrive,slowDrive,numbers,average})Array.Clear(a,0,a.Length);
     }
     void UpdateDisplay(long ms,float dt){
         bool input=HasInput&&unchecked(Environment.TickCount-stamp)<85;
         if(input)lastPeak=ms;
         displayOn=ms-lastPeak<330;
         ReadTrace(ms);
+        for(int j=0;j<3;j++)To(ref gestures[j],input?now.movement[j]:0,1-(float)Math.Exp(-dt*12));
         float rise=(float)(1-Math.Exp(-dt*24)),fall=(float)(1-Math.Exp(-dt*6.6));
         float L=input?Sat(now.v[26]*3):0,R=input?Sat(now.v[27]*3):0;
         To(ref leftVol,L,L>leftVol?rise:fall);
@@ -151,7 +152,8 @@ internal sealed partial class Studio {
     }
     void Scrub(int key,float v){
         v=Clamp(v,Low(key),High(key));
-        if(key==Headroom)levelTrim=v;
+        if(key==Emotion)expression=v;
+        else if(key==Headroom)levelTrim=v;
         else if(key==Channel)mix.gains[selected]=(float)Math.Pow(10,v/20);
         else mix.Put(key,v);
         dirtyParam=true;clock.Interval=16;

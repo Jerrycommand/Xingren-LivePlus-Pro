@@ -28,10 +28,11 @@ internal sealed class Mix {
     internal static Mix Preset(int i){
         var c=new Mix{p=(float[])Bus.Modes[i].Clone()};
         if(i==4)c.Select(0);
-        if(i==5)c.ai=new float[4];
-        if(i==1){c.ai[0]=.68f;c.ai[1]=1.2f;}
-        if(i==2)c.ai[0]=1.22f;
-        if(i==3)c.ai[2]=.72f;
+        if(i==1)c.ai=new float[]{.83f,1.31f,1.18f,0};
+        if(i==2)c.ai=new float[]{.53f,.84f,1.1f,0};
+        if(i==3)c.ai=new float[]{1.10f,1.03f,.86f,0};
+        if(i==4)c.ai=new float[]{.92f,1.1f,0,0};
+        if(i==5)c.ai=new float[]{.67f,1.12f,1.14f,0};
         return c;
     }
     internal float Get(int i){return i<16?p[i]:ai[i-16];}
@@ -77,7 +78,8 @@ internal sealed class Mix {
 }
 internal sealed class Reading {
     internal readonly float[] meter=new float[7],v=new float[28],wave=new float[832];
-    internal int ack,count,rate,cursor,updates;
+    internal readonly float[] movement=new float[3];
+    internal int selectedNet,ack,count,rate,cursor,updates;
     internal float levelGain;
     internal bool audio;
     internal bool Read(Bus bus){
@@ -86,6 +88,8 @@ internal sealed class Reading {
         count=f.ReadInt32(84);Thread.MemoryBarrier();
         ack=f.ReadInt32(80);rate=f.ReadInt32(92);audio=f.ReadInt32(124)==1;
         f.ReadArray(96,meter,0,7);f.ReadArray(224,v,0,28);updates=f.ReadInt32(336);cursor=f.ReadInt32(340);
+        selectedNet=f.ReadInt32(3776);f.ReadArray(3780,movement,0,3);
+        for(int i=0;i<3;i++)if(!(Math.Abs(movement[i])<=1.5f))movement[i]=0;
         f.ReadArray(428,wave,0,832);levelGain=f.ReadSingle(3764);if(!(levelGain>=0&&levelGain<4))levelGain=0;
         Thread.MemoryBarrier();
         if(f.ReadInt32(424)!=0||f.ReadInt32(84)!=count||cursor<0||cursor>=208)return false;

@@ -7,6 +7,7 @@ typedef struct {
     int count, stride;
     float ks,kl,fast[8],slow[8],feature[FIN],level,crest;
     double acc[8];
+    float instant[8];
 } Sense;
 static void senseInit(Sense *s,int fs){
     const double f[7]={67,225,705,2090,6740,11300,1450},q[7]={.87,.88,.82,.86,1.1,1.35,.45};
@@ -31,7 +32,7 @@ static inline int senseTick(Sense *s,float mid,float side){
     if(++s->count<s->stride)return 0;
     s->count=0;
     for(int i=0;i<8;i++){
-        float t=(float)(s->acc[i]/s->stride);s->acc[i]=0;
+        float t=(float)(s->acc[i]/s->stride);s->acc[i]=0;s->instant[i]=t;
         s->fast[i]+=s->ks*(t-s->fast[i]);
         s->slow[i]+=s->kl*(t-s->slow[i]);
     }

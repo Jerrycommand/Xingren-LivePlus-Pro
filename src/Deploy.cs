@@ -8,16 +8,17 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Windows.Forms;
 internal static class Deploy {
-    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Xingren Live+ Preview");
+    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Xingren Live+ 4");
+    internal static readonly string PreviewDll=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Xingren Live+ Preview","XingrenPreview.dll");
     internal static readonly string V3Dll=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Xingren Live+","XingrenLive.dll");
-    internal static string Dll {get{return Path.Combine(Root,"XingrenPreview.dll");}}
+    internal static string Dll {get{return Path.Combine(Root,"Xingren4.dll");}}
     internal static readonly string V2Dll=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Front Row 2","FrontRow2.dll");
     internal static string Data {get{return Path.ChangeExtension(Dll,"bus");}}
     internal const string Setup="EqualizerAPO-x64-1.4.2.exe",Source="EqualizerAPO-src-1.4.2.zip";
     internal const string SetupHash="7403BE7427BBE1936A40DDED082829B6E217FC4F5990FEE5CBA501F0AE055AFA";
     internal const string SourceHash="BACD5C78BE71F3AAAB010684AB39F0E5C1BBB45FCD75CBB92C103A145A731DC4";
     const string Demo="6DCCCE92C8FE2E244CF7440CF51B4163F87E57BD3DFBF8E2CE7F2636F53AEF91";
-    const string Start="# Front Row 4 Preview BEGIN ",End="# Front Row 4 Preview END";
+    const string Start="# Front Row 4 BEGIN ",End="# Front Row 4 END";
     internal static string Config {get{
         string d=Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\EqualizerAPO","ConfigPath",null) as string;
         return String.IsNullOrEmpty(d)?null:Path.Combine(d,"config.txt");
@@ -72,8 +73,8 @@ internal static class Deploy {
                 if(!File.Exists(Dll))Extract(Dll,"effect",null);
                 if(Hash(File.ReadAllBytes(Dll))!=Hash(Payload("effect")))throw new IOException("已安装其他版本。请先移除旧版，再接入。");
                 if(!File.Exists(Data))using(var b=new Bus(Data,true)){
-                    var saved=ImportPrevious();
-                    if(saved!=null)b.Send(saved,true);
+                    bool match;float offset;var saved=ImportPrevious(out match,out offset);
+                    if(saved!=null)b.Send(saved,match,offset);
                 }
                 Bus.Access(Data);
             }else{
@@ -87,7 +88,13 @@ internal static class Deploy {
         }catch(Exception e){MessageBox.Show(e.Message,"星稔 Live+ · 系统组件");return 1;}
     }
     internal static Mix ImportPrevious(){
-        string page=Path.ChangeExtension(V3Dll,"bus");
+        bool match;float offset;return ImportPrevious(out match,out offset);
+    }
+    static Mix ImportPrevious(out bool match,out float offset){
+        match=true;offset=0;
+        string config=Config;
+        bool preview=File.Exists(config)&&ByteText.GetString(File.ReadAllBytes(config)).Contains(StartOf(4));
+        string page=Path.ChangeExtension(preview?PreviewDll:V3Dll,"bus");
         if(!File.Exists(page))return null;
         try{
             using(var f=new FileStream(page,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
@@ -101,8 +108,13 @@ internal static class Deploy {
                 m.mute=b.ReadInt32();b.ReadInt32();if(b.ReadInt32()!=3)return null;
                 for(int i=0;i<4;i++)m.ai[i]=b.ReadSingle();
                 for(int i=0;i<16;i++)m.gains[i]=b.ReadSingle();
+                if(preview){
+                    f.Position=3756;match=b.ReadInt32()!=1;
+                    float trim=b.ReadSingle();if(trim>=-12&&trim<=0)offset=trim;
+                }
                 m.p[15]=0;f.Position=4;
-                return b.ReadInt32()==seq&&m.Valid()?m:null;
+                if(b.ReadInt32()!=seq||!m.Valid())return null;
+                return preview?Studio.Migrate(m,Studio.ReadV2()):m;
             }
         }catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
     }
@@ -117,24 +129,25 @@ internal static class Deploy {
         string t=ByteText.GetString(File.ReadAllBytes(path));int i=t.IndexOf(Start,StringComparison.Ordinal);
         Guid result;return i>=0&&t.Length>=i+Start.Length+38&&Guid.TryParse(t.Substring(i+Start.Length,38),out result)?result:Guid.Empty;
     }
-    const string Hold="# XingrenPreview-restore ";
-    static string StartOf(int version){return "# Front Row "+version+" BEGIN ";}
+    const string Hold="# Xingren4-restore ";
+    static string Tag(int version){return version==4?"4 Preview":version.ToString();}
+    static string StartOf(int version){return "# Front Row "+Tag(version)+" BEGIN ";}
     internal static Guid Previous(string path){
         if(!File.Exists(path))return Guid.Empty;
         string s=ByteText.GetString(File.ReadAllBytes(path));
-        foreach(int version in new[]{3,2}){
+        foreach(int version in new[]{4,3,2}){
             var start=StartOf(version);int i=s.IndexOf(start,StringComparison.Ordinal);Guid key;
             if(i>=0&&i+start.Length+38<=s.Length&&Guid.TryParse(s.Substring(i+start.Length,38),out key))return key;
         }
         return Guid.Empty;
     }
     internal static string Legacy(int version,Guid id,bool demo){
-        string body=Block(id,version==3?V3Dll:V2Dll,demo).Replace("# Front Row 4 Preview ","# Front Row "+version+" ");
+        string body=Block(id,version==4?PreviewDll:version==3?V3Dll:V2Dll,demo).Replace("# Front Row 4 ","# Front Row "+Tag(version)+" ");
         return ByteText.GetString(Encoding.UTF8.GetBytes(body));
     }
     static string Transfer(string s,bool pause){
         if(pause){
-            foreach(int version in new[]{3,2}){
+            foreach(int version in new[]{4,3,2}){
                 string find=StartOf(version);int i=s.IndexOf(find,StringComparison.Ordinal);
                 if(i<0)continue;
                 if(s.Contains(Hold))throw new IOException("旧版还原记录冲突，已取消操作。");
@@ -157,9 +170,9 @@ internal static class Deploy {
             if(end<0||i!=s.LastIndexOf(Hold,StringComparison.Ordinal)||(i!=0&&s[i-1]!='\n'))throw new IOException("还原标记异常。");
             string line=s.Substring(i+Hold.Length,end-i-Hold.Length);
             string[] v=line.Split(' ');Guid id;
-            if((v.Length!=2&&v.Length!=3)||(v[0]!="3"&&v[0]!="2")||!Guid.TryParseExact(v[1],"B",out id)||
+            if((v.Length!=2&&v.Length!=3)||(v[0]!="4"&&v[0]!="3"&&v[0]!="2")||!Guid.TryParseExact(v[1],"B",out id)||
                (v.Length==3&&v[2]!="DEMO"))throw new IOException("还原标记内容已变更。");
-            s=s.Remove(i,end+2-i).Insert(i,Legacy(v[0]=="3"?3:2,id,v.Length==3));
+            s=s.Remove(i,end+2-i).Insert(i,Legacy(int.Parse(v[0]),id,v.Length==3));
         }
         return s;
     }
@@ -171,18 +184,18 @@ internal static class Deploy {
         if(has){
             Guid g;
             if(i<2||j<=i||i+Start.Length+38>s.Length||!Guid.TryParse(s.Substring(i+Start.Length,38),out g))
-                throw new IOException("预览版配置块不完整。");
+                throw new IOException("正式版配置块不完整。");
             bool demo=s.Substring(i,j-i).StartsWith(Start+g.ToString("B")+" DEMO",StringComparison.Ordinal);
             string orig=ByteText.GetString(Encoding.UTF8.GetBytes(Block(g,dll,demo)));
             if(!s.Substring(i).StartsWith(orig,StringComparison.Ordinal)||s.Substring(i-2,2)!="\r\n")
-                throw new IOException("预览版配置块已被编辑，请检查 config.txt。");
+                throw new IOException("正式版配置块已被编辑，请检查 config.txt。");
             s=s.Remove(i-2,orig.Length+2);
-            if(s.Contains(Start)||s.Contains(End))throw new IOException("预览版配置块重复。");
+            if(s.Contains(Start)||s.Contains(End))throw new IOException("正式版配置块重复。");
             if(demo)s=ByteText.GetString(Payload("demo"))+s;
         }else if(id==Guid.Empty)return old;
         else if(s.Contains(Hold))throw new IOException("检测到孤立的还原记录。");
         if(!has)s=Transfer(s,true);
-        foreach(string name in new[]{"FrontRow2.dll","XingrenLive.dll","XingrenPreview.dll"})
+        foreach(string name in new[]{"FrontRow2.dll","XingrenLive.dll","XingrenPreview.dll","Xingren4.dll"})
             if(s.IndexOf(name,StringComparison.OrdinalIgnoreCase)>=0)throw new IOException("检测到额外的插件加载行，已取消操作。");
         if(id==Guid.Empty)s=Transfer(s,false);
         else{

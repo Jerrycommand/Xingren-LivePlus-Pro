@@ -10,7 +10,7 @@ internal sealed partial class Studio {
     static readonly string[] pageIcons={"phones","mix","auto","space"};
     static readonly string[] presetTips={
         "人声和鼓组靠前，保留上方的空气感","突出鼓点和乐器的起音","保留音源的音色和宽度","增加前后与高度层次",
-        "关闭空间发送，保留直达调音","沿用二代的前排调音","将智能修正加入你的二代设置","沿用你的二代参数，关闭新增自适应"
+        "关闭空间发送，保留直达调音","暖厚的中频与集中人声","个人调音融合近场动态","轻调二代参数，保留个人音色"
     };
     const int railWidth=178;
     int page{get{return immersive?0:tab+1;}}
@@ -33,7 +33,7 @@ internal sealed partial class Studio {
         Stroke(railWidth-1,0,railWidth-1,H,A(White,14));
         Brand.Draw(g,33,34,15,White,Green,0);
         T("星稔 Live+",56,15,118,34,19,White,0,true);
-        T("4 Preview",57,44,114,19,11.7f,Faint,0,false,true);
+        T("4.0",57,44,114,19,11.7f,Faint,0,false,true);
         float stretch=Math.Min(9,Math.Abs(navSpeed)*.32f);
         Glass(12,91+focusNav*47-stretch/2,153,42+stretch,15,true,Over(12,91+focusNav*47,153,42));
         for(int j=0;j<4;j++){
@@ -88,7 +88,7 @@ internal sealed partial class Studio {
             Zone(x,17,48,37,delegate{Slot(n);},-1,"切换到对比槽 "+(n==0?"A":"B"));
         }
         Glyph("copy",718,36,slot==0?"复制 A 到 B，覆盖 B":"复制 B 到 A，覆盖 A",
-            delegate{slots[1-slot]=mix.Copy();Say(slot==0?"A 已复制到 B":"B 已复制到 A");});
+            delegate{Remember(1-slot);Say(slot==0?"A 已复制到 B":"B 已复制到 A");});
         Stroke(754,25,754,47,Edge);
         Glyph("file",789,36,"载入预设    Ctrl + O",delegate{Profile(false);});
         Glyph("save",834,36,"导出预设    Ctrl + S",delegate{Profile(true);});
@@ -167,7 +167,7 @@ internal sealed partial class Studio {
         Toggle(x,y-11,blendMatch,ToggleLevel,"按原声匹配处理响度，不改变原声");
     }
     string ValueText(int k,float v){
-        if(k==2||k==3||k==4||k==13||k>=Channel)return Signed(v)+" dB";
+        if(k==2||k==3||k==4||k==13||k==Channel||k==Headroom)return Signed(v)+" dB";
         if(k==19)return Math.Abs(v)<.005?"居中":(v>0?"R ":"L ")+Math.Abs(v*100).ToString("0.#")+"%";
         return (v*100).ToString("0.#")+"%";
     }
@@ -175,11 +175,11 @@ internal sealed partial class Studio {
         bool driving=drag!=null&&drag.key==k;
         float topY=y-(large?19:18),height=large?72:36;
         bool hoverRow=Over(x-7,topY,width+14,height);
-        float val=Value(k),lo=Low(k),hi=High(k),v=k==Headroom||driving?val:positions[k==Channel?20:k];
+        float val=Value(k),lo=Low(k),hi=High(k),v=k>=Headroom||driving?val:positions[k==Channel?20:k];
         float a=x+(large?0:102),len=width-(large?0:191),u=y+(large?32:0);
         float t=Sat((v-lo)/(hi-lo)),zero=k==9?1:k==Headroom||k==13?lo:lo<0?0:lo;
         float at=a+len*t,origin=a+len*Sat((zero-lo)/(hi-lo));
-        float heat=k==Headroom?(hoverRow?1:0):sliderHeat[k==Channel?20:k];
+        float heat=k>=Headroom?(hoverRow?1:0):sliderHeat[k==Channel?20:k];
         if(!large&&heat>.02f)Box(x-8,y-17,width+16,34,10,A(White,(int)(15*heat)));
         if(large&&heat>.015f){
             Box(x-10,y-22,width+20,73,16,A(White,(int)(12*heat)),A(White,(int)(34*heat)));
@@ -197,6 +197,7 @@ internal sealed partial class Studio {
     }
     void Listening(){
         T("快速调音",207,548,163,42,20,White,0,true);
+        Btn(EngineTitle(),351,552,199,35,delegate{Navigate(1);},false,false,"选择网络代际与情绪力度",13);
         AutoSwitch(1129,570);
         int[] keys={1,4,3,8};
         string[] names={"鼓点力度","人声前移","乐器厚度","空间发送"};
@@ -260,25 +261,48 @@ internal sealed partial class Studio {
         Row(10,"顶部层",634,"调节上方的虚拟声位");
         Row(11,"侧后层",675,"调节侧面及后方的虚拟声位");
     }
+    readonly float[] gestures=new float[3];
+    static readonly string[] modelNames={"关闭","第一代","第二代"};
+    static readonly string[] axisNames={"乐句起伏","人声聚焦","鼓点起音"};
+    static readonly string[] toneNames={"低频","厚度","中置","亮度","空气","宽度"};
+    string EngineTitle(){
+        if(network==0)return "神经网络已关闭";
+        return modelNames[network]+(mix.ai[0]==0?"    ·    力度为零":network==2?"    ·    情绪 "+Math.Round(expression*100)+"%":"    ·    音色校正");
+    }
     void Intelligence(){
-        Section("神经音色校正","本地运行   ·   每 50 ms 评估",165);
-        Row(16,"网络力度",208,"调到零仅停用神经网络，保留快速动态");
-        float score=Displaying&&mix.ai[0]>0?Sat(Number(22)):0;
-        T("信号适用度",784,236,108,26,14,Sub);
-        Stroke(886,249,1079,249,Edge,4);
-        if(score>0)Stroke(886,249,886+193*score,249,Green,4);
-        T(mix.ai[0]==0?"关闭":Displaying?Math.Round(score*100)+"%":"—",1080,236,88,26,14,White,2);
-        Box(784,284,384,141,17,Panel);
-        string[] tag={"低频","厚度","中置","亮度","空气","宽度"};
-        for(int i=0;i<6;i++){
-            int x=817+63*i;float v=Displaying?Clamp(Number(i),-3,3):0;
-            T(tag[i],x-29,296,58,23,13,Sub,1);
-            Stroke(x-20,352,x+20,352,Grey);
-            if(Math.Abs(v)>.01)Box(x-5,352-Math.Max(v*10,0),10,Math.Abs(v*10),4,v>0?Green:Sub);
-            T(Displaying?Signed(v):"—",x-30,384,60,24,14,White,1,true,true);
+        bool live=Displaying&&now.selectedNet==network&&mix.ai[0]>0&&network>0;
+        Section("神经网络",network==2?"乐句与音色   ·   本地推理":network==1?"六项音色校正":"保留快速动态",155);
+        Box(784,177,384,40,17,Panel);
+        for(int j=0;j<3;j++){
+            int k=j,x=787+126*j;
+            bool on=network==j,over=Over(x,180,126,34);
+            if(on||over)Glass(x,180,126,34,15,on,over);
+            T(modelNames[j],x,180,126,34,14,on?White:Sub,1,on);
+            Zone(x,178,126,38,delegate{SelectNetwork(k);},-1,k==2?"用现场配对样本学习强弱、主唱和起音":k==1?"使用 4 Preview 的网络权重":"关闭网络，保留手动调音与快速动态");
         }
-        T("平滑修正量   /   dB",785,429,174,26,12,Faint);
-        T(Running?"已评估 "+now.updates+" 次":"等待输入",960,429,207,26,12,Faint,2);
+        if(network>0)Row(16,"网络力度",242,"同时影响音色和情绪，调到零将暂停网络推理");
+        else T("网络校正已关闭。预设和快速动态仍可单独调整。",784,224,384,36,13,Sub);
+        if(network==2)Row(Emotion,"情绪力度",282,"只调节第二代对乐句、人声和鼓点的响应。双击恢复 100%");
+        else T(network==1?"选择第二代可调节乐句、人声和鼓点的动态表现。":"选择任一代网络恢复实时校正。",784,264,384,36,13,Faint);
+        Box(784,308,384,131,16,Panel);
+        for(int i=0;i<3;i++){
+            int x=848+128*i;
+            bool show=network==2&&live;
+            float v=show?Clamp(gestures[i],-1.5f,1.5f):0;
+            T(axisNames[i],x-61,313,122,24,12,Sub,1);
+            Stroke(x-45,344,x+45,344,Edge,3);
+            Stroke(x,340,x,348,Grey);
+            if(show)Stroke(x,344,x+v*30,344,v>=0?Green:Sub,3);
+            T(show?(100*v).ToString("+0;-0;0")+"%":"—",x-58,350,116,22,13,White,1,true,true);
+        }
+        Stroke(798,378,1154,378,Edge);
+        for(int i=0;i<6;i++){
+            int x=817+63*i;float v=live?Clamp(Number(i),-3,3):0;
+            T(toneNames[i],x-29,383,58,22,12,Sub,1);
+            T(live?Signed(v):"—",x-30,406,60,24,13,live&&v>.04?Green:White,1,true,true);
+        }
+        T(live?"音色修正 dB    ·    适用度 "+Math.Round(Sat(Number(22))*100)+"%":"音色修正 dB",785,441,214,26,12,Faint);
+        T(network==0||mix.ai[0]==0?"已停用":!Displaying?"等待输入":!live?"正在切换":mix.p[0]==0?"原声旁路":"已评估 "+now.updates+" 次",999,441,169,26,12,Faint,2);
         Stroke(784,472,1168,472,Edge);
         T("快速动态",784,482,155,40,15,White,0,true);
         Toggle(1128,492,mix.p[14],delegate{mix.p[14]=1-mix.p[14];bank=Bank();Send();},"分别控制鼓点、密度保护和空间避让");

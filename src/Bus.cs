@@ -7,12 +7,12 @@ using System.Security.Principal;
 internal sealed class Bus:IDisposable {
     internal const int Magic=0x334f5246;
     internal static readonly float[][] Modes={
-        new float[]{1,1.04f,-2.3f,1.85f,2.95f,1.18f,.52f,1,.82f,1.02f,.97f,1.06f,1.28f,-4,1,0},
-        new float[]{1,1.72f,.2f,3.4f,4.2f,1.55f,1.05f,1,.58f,.98f,.86f,.95f,1.7f,-6,1,0},
-        new float[]{1,.58f,-3.65f,-.15f,2.4f,.55f,.8f,1,.55f,1,1,1,1.4f,-4.5f,1,0},
-        new float[]{1,1.18f,-1.5f,2.1f,3.7f,1.15f,1,1,1.35f,1.08f,1.45f,1.38f,1.2f,-5,1,0},
-        new float[]{1,1.2f,-1,1.8f,3.4f,1.1f,.88f,0,0,1,1,1,1.38f,-4,1,0},
-        new float[]{1,1.1f,-1.9f,2.1f,3.6f,1.2f,.95f,1,.75f,1,1,1,1.4f,-4.5f,1,0}
+        new float[]{1,0.93f,-1.32f,0.71f,1.23f,0.87f,0.68f,1,0.67f,1.04f,0.93f,1.03f,1.31f,-3.26f,1,0},
+        new float[]{1,1.94f,-0.59f,2.14f,2.84f,1.42f,0.89f,1,0.61f,1.01f,0.83f,0.88f,1.68f,-4.87f,1,0},
+        new float[]{1,0.34f,-0.42f,0.27f,0.57f,0.39f,0.48f,1,0.34f,1.017f,0.72f,0.73f,0.59f,-2.45f,1,0},
+        new float[]{1,1.03f,-1.33f,1.02f,1.92f,1.01f,0.73f,1,1.5f,1.09f,1.41f,1.33f,1.04f,-4.24f,1,0},
+        new float[]{1,0.98f,-1.19f,0.76f,1.86f,0.88f,0.67f,0,0,1,1,1,1.12f,-3.11f,1,0},
+        new float[]{1,1.11f,-1.94f,1.89f,3.18f,1.13f,0.94f,1,0.79f,1.012f,0.95f,1.04f,1.34f,-4.24f,1,0}
     };
     internal MemoryMappedViewAccessor page;
     MemoryMappedFile map;
@@ -43,13 +43,15 @@ internal sealed class Bus:IDisposable {
         return p;
     }
     internal int Send(float[] p,bool match){return Send(new Mix{p=p},match);}
-    internal int Send(Mix mix,bool match,float offset=0){
+    internal int Send(Mix mix,bool match,float offset=0,int network=2,float expression=1){
         float[] p=mix.p;
         int g=unchecked((page.ReadInt32(4)&~1)+2);if(g==0)g=2;
         page.Write(4,g-1);Thread.MemoryBarrier();page.WriteArray(8,p,0,16);
         page.Write(72,1f);
         page.Write(3756,match?0:1);
         page.Write(3760,offset>=-12&&offset<=0?offset:0f);
+        page.Write(3768,network==0?-1:network==1?1:2);
+        page.Write(3772,expression>=0&&expression<=1.5f?expression:1f);
         page.Write(76,mix.until);
         page.Write(128,Mix.Masks[mix.layout]);page.Write(132,mix.mute);page.Write(136,mix.solo);page.Write(140,3);
         page.WriteArray(144,mix.ai,0,4);page.WriteArray(160,mix.gains,0,16);
