@@ -6,6 +6,16 @@ Windows 耳机实时效果器 · **5.1 G4 实验版** · x64
 
 星稔在指定的耳机播放端点处理系统声音。继续使用平常的播放器、浏览器或音乐软件即可。音频运算和模型推理在本机 CPU 上完成，无需联网、独显或 Python。
 
+## 历代版本
+
+**[八版时间线](TIMELINE.md)**　每版均列出原始构建时间、程序、对应源码和 SHA-256。GitHub 的补发顺序与原始构建时间不同。
+
+- **Front Row**　[1.0.0](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v1.0.0) → [2.0.0](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v2.0.0)
+- **星稔 Live+**　[3.0.0](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v3.0.0) → [3.1.0](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v3.1.0) → [4.0.0-preview](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v4.0.0-preview) → [4.0.0](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v4.0.0)
+- **星稔 Live+ Pro**　[5.0.0](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v5.0.0) → [5.1.0-g4](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v5.1.0-g4)
+
+1.0 是独立播放器，2.0 起支持系统输出。正式版为 [Pro 5.0](https://github.com/Jerrycommand/Xingren-LivePlus-Pro/releases/tag/v5.0.0)，本页介绍后续的 5.1 实验版。两版均默认启用第三代模型。
+
 ## 从原声开始
 
 1. **下载并核对文件**　选择 Release 下的 `.exe`，配套校验文件为 `SHA256SUMS.txt`。程序未签名。用 PowerShell 运行 `Get-FileHash .\Xingren-LivePlus-Pro-5.1.0-G4-win-x64.exe -Algorithm SHA256`，与校验文件逐字符比对。
