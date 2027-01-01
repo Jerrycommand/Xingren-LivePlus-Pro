@@ -1,4 +1,4 @@
-/* Xingren Live+ 4. Stereo in -> direct stereo + mirrored binaural sends.
+/* Xingren Live+ Pro. Stereo in -> direct stereo + mirrored binaural sends.
    No DSP allocations, file access, locks or block-sized look-ahead. Wet guard: 15 samples. */
 #include <math.h>
 #include <stdint.h>
@@ -34,12 +34,15 @@ static inline float step(BQ *b,double x){
     b->s1=b->b1*x-b->a1*y+b->s2;b->s2=b->b2*x-b->a2*y;return (float)y;
 }
 #include "sense.h"
+#ifndef OBSERVE_ONLY
 #include "Level.h"
 #include "infer.h"
+#include "pro_meter.h"
 typedef struct {
     BQ dc,kick,chest,presence,edge,highpass,lp,air;
 } Bands;
 typedef struct {
+    ProMeter pm;
     int fs,ptr,n,delay[8],ready;
     float h[8][2][TAPS],ring[2][RING*2];
     float goal[COUNT],v[COUNT],dryTarget,dry,kr,ka,ks,kt,kd,kg,kl;
@@ -59,7 +62,7 @@ static void init(Dsp *d,int fs){
     memset(d,0,sizeof *d);
     if(fs<32000||fs>192000)return;
     d->fs=fs;d->lim=1;d->levelFilter=coeff(fs,120);d->shortRate=coeff(fs,19);
-    startBrain(&d->brain,fs);levelInit(&d->level,fs);
+    proMeterInit(&d->pm,fs);startBrain(&d->brain,fs);levelInit(&d->level,fs);
     for(int c=0;c<2;c++){
         Bands *b=&d->b[c];
         b->dc=eq(fs,c?44:16,.707,0,1);
@@ -170,10 +173,13 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         attack*=1+shape*p[AUTO];
         float shade=clip(.105f*z[4]-.061f*z[3],-.22f,.25f);
         float air=step(&d->b[0].air,x)-x,airS=step(&d->b[1].air,y)-y;
-        float main=x+kick*attack+body*(.65f*p[BODY]+.15f*drive+.119f*z[1])+shade*air
-                  +vocal*(p[VOICE]+.24f*drive+.148f*z[2]+.005f*lead+.13f*feel[4]+.49f*br->trimmed[1]-.008f*lift)+tame*edge;
-        float lateral=(y*(1-.055f*p[FOCUS])+bside*(1.6f*p[BODY]+.32f*drive+.102f*z[1])
-                      +vside*(.48f*p[VOICE]-.105f*p[FOCUS]+.22f*drive+.072f*z[2])+tame*edgeS+shade*airS)*p[WIDTH]*(1+.11f*z[5])*(1+.053f*lift-.040f*lead);
+        // Local correction for attenuated midrange and missing onsets. Smooth when changing model.
+        float pro=br->newDrive;
+        attack*=1+pro*outline*clip(.085f+.17f*feel[5],0,.38f);
+        float main=x+kick*attack+body*(.65f*p[BODY]+.15f*drive+(.119f+.035f*pro)*z[1]-.24f*pro*p[BODY])+shade*air
+                  +vocal*(p[VOICE]+.24f*drive+(.148f+.07f*pro)*z[2]+.005f*lead+(.13f+.10f*pro)*feel[4]+(.49f+.12f*pro)*br->trimmed[1]-.46f*pro*p[VOICE]-.008f*lift)+tame*edge;
+        float lateral=(y*(1-.055f*p[FOCUS])+bside*(1.6f*p[BODY]+.32f*drive+.102f*z[1]-.84f*pro*p[BODY])
+                      +vside*((.48f-.28f*pro)*p[VOICE]-.105f*p[FOCUS]+.22f*drive+.072f*z[2])+tame*edgeS+shade*airS)*p[WIDTH]*(1+.11f*z[5])*(1+.053f*lift-.040f*lead);
         d->ptr=(d->ptr-1)&(RING-1);int idx=d->ptr;
         d->ring[0][idx]=d->ring[0][idx+RING]=mhi;
         d->ring[1][idx]=d->ring[1][idx+RING]=shi;
@@ -215,7 +221,7 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         float balance=br->from[3];
         float gain=normalizeStereo(&d->level,l,r,mm+ss,mm-ss,p[TRIM],sc->listen>.002f||sc->solo||d->goal[SOLO]>.5f,d->kr);
         // Bounded correction of the live vs source phrase envelope after long-term matching.
-        gain*=1+clip(.15f*feel[3]+.32f*br->trimmed[0],-.105f,.094f);
+        gain*=1+clip((.15f-.03f*pro)*feel[3]+(.32f-.12f*pro)*br->trimmed[0],-.105f,.094f);
         gain*=1+d->level.mask*br->participation*d->level.fine;
         gain+=(p[TRIM]-gain)*sc->listen;
         float a=(mm+ss)*gain*(1-fmaxf(0,balance)),b=(mm-ss)*gain*(1+fminf(0,balance));
@@ -231,6 +237,7 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
         monitorMatch(&d->level,a,b,br->participation,sc->listen>.002f);
         observeWet(br,a,b,sc->listen>.002f);
         float left=q==0?dl:dl+q*(a-dl),right=q==0?dr:dr+q*(b-dr);
+        proMeterTick(&d->pm,l,r,left,right);
         ol[i]=left;orr[i]=right;
         d->leftEnergy+=d->levelFilter*(left*left-d->leftEnergy);
         d->rightEnergy+=d->levelFilter*(right*right-d->rightEnergy);
@@ -250,3 +257,4 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
     *m=(Meter){d->wet,(float)sqrt(delta/(energy+1e-12)),inpk,outpk,least,high,d->transient};
     _mm_setcsr(saved);
 }
+#endif // OBSERVE_ONLY

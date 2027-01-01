@@ -105,10 +105,12 @@ internal sealed partial class Studio {
     void ResetDisplay(){
         lastPeak=-10000;displayOn=false;sourceCursor=-1;traceCount=0;traceCursor=0;
         displayVol=displayKick=leftVol=rightVol=0;
-        foreach(float[] a in new[]{trace,cycle,gestures,energy,monitorDrive,slowDrive,numbers,average})Array.Clear(a,0,a.Length);
+        holdPlot=false;
+        foreach(float[] a in new[]{magnitudes,frozen,highs,frozenHigh,trace,cycle,gestures,energy,monitorDrive,slowDrive,numbers,average})Array.Clear(a,0,a.Length);
     }
     void UpdateDisplay(long ms,float dt){
         bool input=HasInput&&unchecked(Environment.TickCount-stamp)<85;
+        StepProMeters(dt,input);
         if(input)lastPeak=ms;
         displayOn=ms-lastPeak<330;
         ReadTrace(ms);

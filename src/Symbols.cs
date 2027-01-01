@@ -9,6 +9,12 @@ internal sealed partial class Studio {
              Action<float,float,float,float> line=(a,b,u,v)=>g.DrawLine(p,a,b,u,v);
             Action<float,float,float,float> box=(a,b,w,h)=>{using(var q=Rect(a,b,w,h,2.5f))g.DrawPath(p,q);};
             switch(name){
+                case "monitor":
+                    for(int j=0;j<5;j++){int tx=4+j*4,ty=new int[]{11,5,8,3,13}[j];line(tx,ty,tx,20);}
+                    break;
+                case "mini":box(2,4,20,16);box(11,11,8,6);break;
+                case "undo":line(3,10,8,5);line(3,10,8,15);line(3,10,15,10);g.DrawArc(p,10,10,10,10,270,180);break;
+                case "redo":line(21,10,16,5);line(21,10,16,15);line(21,10,9,10);g.DrawArc(p,4,10,10,10,90,180);break;
                 case "phones":
                     g.DrawArc(p,3,3,18,18,180,180);
                     box(3,11,5,9);box(16,11,5,9);break;

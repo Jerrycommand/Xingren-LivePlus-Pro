@@ -6,8 +6,8 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Collections.Generic;
 
-[assembly:AssemblyTitle("星稔 Live+ • Headphone Studio")]
-[assembly:AssemblyVersion("4.0.0.0")]
+[assembly:AssemblyTitle("星稔 Live+ Pro • Headphone Studio")]
+[assembly:AssemblyVersion("5.0.0.0")]
 
 internal sealed partial class Studio:Frame {
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint mod,uint key);
@@ -20,19 +20,20 @@ internal sealed partial class Studio:Frame {
     int slot,selected,tab,bank,last,stamp,tipUntil,previous,offset;
     bool hot,old,connected,received,match=true;
     float levelTrim;
-    int network=2;
+    int network=3;
     float expression=1;
-    readonly int[] nets={2,2};
+    readonly int[] nets={3,3};
     readonly float[] amounts={1,1};
     void Remember(int index){nets[index]=network;amounts[index]=expression;slots[index]=mix.Copy();}
     void SelectNetwork(int n){
         network=n;
         if(n>0&&mix.ai[0]<=0){mix.ai[0]=1;bank=Bank();}
-        Send();Say(n==2?"第二代   ·   跟随乐句、主唱与鼓点":n==1?"第一代   ·   六项音色校正":"神经网络已关闭，保留手动调音与快速动态");
+        Send();Say(n==3?"第三代   ·   结合过去一秒的音乐变化":n==2?"第二代   ·   跟随乐句、主唱与鼓点":n==1?"第一代   ·   六项音色校正":"神经网络已关闭，保留手动调音与快速动态");
     }
     Mix savedV2;
-    internal override float ScaleForFrame(){return Math.Max(.5f,Math.Min(ClientSize.Width/(float)W,ClientSize.Height/(float)H));}
+    internal override float ScaleForFrame(){return Math.Max(.5f,Math.Min(ClientSize.Width/(float)ViewW,ClientSize.Height/(float)ViewH));}
     internal override bool HeaderArea(Point p){
+        if(compact)return p.Y<56*ScaleForFrame()&&p.X<185*ScaleForFrame();
         float f=ScaleForFrame(),x=(p.X-(ClientSize.Width-W*f)/2)/f,y=p.Y/f;
         y-=(ClientSize.Height-H*f)/2/f;
         return y<72 && (x<185||x>1055||y<10||y>62);
@@ -87,7 +88,7 @@ internal sealed partial class Studio:Frame {
         test=isolated;immersive=true;expansion=1;clock=new SceneClock(this,delegate{Safe(Tick);});StartMotion();
         AutoScaleMode=AutoScaleMode.None;
         DoubleBuffered=true;ResizeRedraw=true;KeyPreview=true;
-        BackColor=Bg;ForeColor=White;Text="星稔 Live+ 4     ·     耳机空间调音台";
+        BackColor=Bg;ForeColor=White;Text="星稔 Live+ Pro    ·    耳机调音台";
         StartPosition=FormStartPosition.CenterScreen;
         MinimumSize=new Size(960,624);
         var room=Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -98,7 +99,7 @@ internal sealed partial class Studio:Frame {
         Shown+=delegate{
             int yes=Appearance.Light?0:1;try{DwmSetWindowAttribute(Handle,20,ref yes,4);}catch(EntryPointNotFoundException){}
             if(!test){Attach();HotKey();}else ReloadV2();
-            if(!test)clock.Start();
+            ResetHistory();if(!test)clock.Start();
         };
         FormClosing+=delegate{
             CloseCinema();clock.Stop();FlushParam();if(hot)UnregisterHotKey(Handle,303);Detach();
@@ -153,14 +154,14 @@ internal sealed partial class Studio:Frame {
             mix=bus.Current();match=bus.page.ReadInt32(3756)!=1;levelTrim=bus.page.ReadSingle(3760);
             if(!(levelTrim>=-12&&levelTrim<=0))levelTrim=0;
             int choice=bus.page.ReadInt32(3768);
-            network=choice==-1?0:choice==1?1:2;
+            network=choice==-1?0:choice==1?1:choice==2?2:3;
             expression=bus.page.ReadSingle(3772);
             if(choice==0||!(expression>=0&&expression<=1.5f))expression=1;
             last=bus.page.ReadInt32(4);previous=bus.page.ReadInt32(84);
             slot=0;Remember(0);bank=Bank();connected=true;
             if(bus.page.ReadInt32(136)!=0||(last&1)!=0)Send();
         }catch(Exception e){Detach();Say(e.Message,9000);}
-        finally{Invalidate();}
+        finally{ResetHistory();Invalidate();}
     }
     void Detach(){
         if(bus!=null){
@@ -181,7 +182,7 @@ internal sealed partial class Studio:Frame {
             if(!test){Attach();HotKey();}return;
         }
         if(connected){Say("已连接系统。请在常用播放器中播放音乐，观察真实回执。");return;}
-        probe=new Probe();bus=probe.bus;Send();Say("独立插件正在处理测试信号。无声音输出，不影响当前系统。");
+        probe=new Probe();bus=probe.bus;ResetHistory();Send();Say("独立插件正在处理测试信号。无声音输出，不影响当前系统。");
     }
     void Pulse(){
         // Diagnostic sweeps and gated noise are discarded. The UI only reads DLL telemetry.
@@ -218,6 +219,7 @@ internal sealed partial class Studio:Frame {
         if(bus!=null||motion)Invalidate();
     }
     void Send(){
+        RecordHistory();
         if(mix.p[0]==0){mix.solo=0;mix.p[15]=0;}
         ++revision;
         if(bus!=null)last=bus.Send(mix,match,levelTrim,network,expression);
@@ -225,7 +227,7 @@ internal sealed partial class Studio:Frame {
     }
     void Switch(){
         Trigger(968,35);
-        if(bus==null){Say("尚未接入 4。请先「系统接入」，或用无声自检验证开关。");return;}
+        if(bus==null){Say("尚未接入 Pro。请先「系统接入」，或用无声自检验证开关。");return;}
         mix.p[0]=mix.p[0]>0?0:1;Send();
         Say(mix.p[0]==0?"已请求原声旁路，等待音频回执。":"已请求开启。底栏显示音频回执。",1800);
     }
@@ -240,19 +242,22 @@ internal sealed partial class Studio:Frame {
     static FileDialog Picker(bool save,int preset){
         FileDialog f=save?(FileDialog)new SaveFileDialog():new OpenFileDialog();
         f.Title=save?"导出预设":"载入预设";
-        f.Filter="星稔 Live+ 预设|*.fr3";f.DefaultExt="fr3";
+        f.Filter=save?"Pro 预设，含网络与情绪力度|*.xrp|兼容旧版，只保存调音|*.fr3":"星稔 Live+ 预设|*.xrp;*.fr3";f.DefaultExt="";
         f.AddExtension=true;f.RestoreDirectory=true;
-        if(save)f.FileName=PresetFilename(preset);
+        if(save)f.FileName=Mix.Title(preset);
         return f;
     }
     void Profile(bool save){
         FlushParam();
         using(FileDialog f=Picker(save,bank)){
             if(f.ShowDialog(this)!=DialogResult.OK)return;
-            if(save){mix.Export(f.FileName);Say("已保存并复核  "+Path.GetFileName(f.FileName));}
-            else{
-                var m=Mix.LoadPreset(f.FileName);Change(m);Say("预设已载入。保留了当前旁路状态。");
-            }
+            if(save){
+                string ext=Path.GetExtension(f.FileName).ToLowerInvariant();
+                if(ext==".fr3")mix.Export(f.FileName);
+                else if(ext==".xrp")WritePro(f.FileName);
+                else throw new InvalidDataException("请选择 .xrp 或 .fr3 文件名");
+                Say("已保存并复核  "+Path.GetFileName(f.FileName));
+            }else LoadSound(f.FileName);
         }
     }
     void Info(){
@@ -264,6 +269,7 @@ internal sealed partial class Studio:Frame {
         base.WndProc(ref m);
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys k){
+        if(ProKey(k,(msg.LParam.ToInt64()&0x40000000)!=0))return true;
         if(k==(Keys.Control|Keys.S)||k==(Keys.Control|Keys.O)){
             if((msg.LParam.ToInt64()&0x40000000)==0)Safe(delegate{Profile(k==(Keys.Control|Keys.S));});
             return true;
@@ -272,13 +278,13 @@ internal sealed partial class Studio:Frame {
             if((msg.LParam.ToInt64()&0x40000000)==0)Safe(OpenCinema);
             return true;
         }
-        if(k==Keys.Space||k==Keys.F2||k==Keys.F3||k==Keys.B||k==Keys.F1||k==Keys.D1||k==Keys.D2||k==Keys.D3||k==Keys.Escape){
+        if(k==Keys.Space||k==Keys.F2||k==Keys.F3||k==Keys.B||k==Keys.F1||k==Keys.D1||k==Keys.D2||k==Keys.D3||k==Keys.D4||k==Keys.Escape){
             if((msg.LParam.ToInt64()&0x40000000)==0)Safe(delegate{
                 if(k==Keys.B)Switch();
                 else if(k==Keys.F1)Info();
-                else if(k==Keys.Space){Navigate(immersive?tab:-1);}
+                else if(k==Keys.Space){Navigate(-1);}
                 else if(k==Keys.F2)Theme();
-                else if(k==Keys.F3){motion=!motion;Say(motion?"已开启动效":"已减少动效");}
+                else if(k==Keys.F3){ReduceMotion(motion);Say(motion?"已开启动效":"已减少动效");}
                 else if(k==Keys.Escape){if(mix.solo!=0){mix.solo=0;Send();}else Navigate(-1);}
                 else{Navigate((int)k-(int)Keys.D1);}
             });return true;
@@ -292,7 +298,7 @@ internal sealed partial class Studio:Frame {
         bool theater=args.Length==1&&String.Equals(args[0],"--stage",StringComparison.OrdinalIgnoreCase);
         bool created;
         using(var guard=new System.Threading.Mutex(true,@"Local\XingrenLivePlusStudio",out created)){
-            if(!created){MessageBox.Show("已有调音台打开。请用 Alt + Tab 切换。若运行的是 4 Preview 或 3.1，请先关闭其窗口再打开 4，系统音效会保留。","星稔 Live+");return 0;}
+            if(!created){MessageBox.Show("已有调音台打开。请用 Alt + Tab 切换。请先关闭旧版控制台再打开 Pro，系统音效会保留。","星稔 Live+ Pro");return 0;}
             using(var studio=new Studio()){
                 if(theater)studio.Shown+=delegate{studio.BeginInvoke((Action)delegate{studio.Safe(studio.OpenCinema);});};
                 Application.Run(studio);

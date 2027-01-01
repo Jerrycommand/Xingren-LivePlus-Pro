@@ -78,6 +78,7 @@ internal sealed class Mix {
 }
 internal sealed class Reading {
     internal readonly float[] meter=new float[7],v=new float[28],wave=new float[832];
+    internal readonly float[] spectrum=new float[56];
     internal readonly float[] movement=new float[3];
     internal int selectedNet,ack,count,rate,cursor,updates;
     internal float levelGain;
@@ -88,6 +89,7 @@ internal sealed class Reading {
         count=f.ReadInt32(84);Thread.MemoryBarrier();
         ack=f.ReadInt32(80);rate=f.ReadInt32(92);audio=f.ReadInt32(124)==1;
         f.ReadArray(96,meter,0,7);f.ReadArray(224,v,0,28);updates=f.ReadInt32(336);cursor=f.ReadInt32(340);
+        Studio.ReadProMeters(this,f);
         selectedNet=f.ReadInt32(3776);f.ReadArray(3780,movement,0,3);
         for(int i=0;i<3;i++)if(!(Math.Abs(movement[i])<=1.5f))movement[i]=0;
         f.ReadArray(428,wave,0,832);levelGain=f.ReadSingle(3764);if(!(levelGain>=0&&levelGain<4))levelGain=0;

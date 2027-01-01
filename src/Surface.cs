@@ -14,7 +14,7 @@ internal sealed partial class Studio {
     readonly Dictionary<string,Font> fonts=new Dictionary<string,Font>();
     readonly StringFormat[] formats={new StringFormat(),new StringFormat(),new StringFormat()};
     readonly List<Hit> items=new List<Hit>();
-    class Hit {internal RectangleF r;internal float rail,len;internal Action a;internal int key;internal string hint;}
+    class Hit {internal RectangleF r;internal float rail,len;internal bool knob;internal Action a;internal int key;internal string hint;}
     Hit drag,hover;float start,origin;
     const int Orbit=100,Channel=101,Headroom=102,Emotion=103;
     void Zone(float x,float y,float w,float h,Action click,int key=-1,string hint=""){
@@ -37,6 +37,7 @@ internal sealed partial class Studio {
     float Value(int k){return k==Emotion?expression:k==Headroom?levelTrim:k==Channel?Math.Max(-24,Db(mix.gains[selected])):mix.Get(k);}
     static string Signed(double v){return v.ToString("+0.0;-0.0;0.0");}
     void Apply(int k,float v){
+        editedKey=k;
         v=Math.Max(Low(k),Math.Min(High(k),v));
         if(k==Emotion)expression=v;
         else if(k==Headroom)levelTrim=v;
@@ -56,11 +57,15 @@ internal sealed partial class Studio {
             targetPitch=pitch=Clamp(pitchOrigin-(py-startY)*.007f,.19f,1.555f);
             top=pitch>1.23f;Invalidate();return;
         }
+        if(drag.knob){
+            float s=(ModifierKeys&Keys.Shift)!=0?.2f:1;
+            Scrub(k,origin+(px-start+startY-py)*(High(k)-Low(k))*s/225);return;
+        }
         float t=(px-drag.rail)/Math.Max(1,drag.len);
         Scrub(k,Low(k)+t*(High(k)-Low(k)));
     }
     protected override void OnMouseDown(MouseEventArgs e){
-        base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
+        focusItem=-1;base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
         Track(e);var q=Locate();if(q==null)return;
         Safe(delegate{
             if(q.key==Orbit&&e.Clicks==1){
@@ -73,8 +78,8 @@ internal sealed partial class Studio {
                 else Apply(q.key,q.key==Emotion?1:q.key>=Channel?0:Mix.Preset(0).Get(q.key));
                 return;
             }
-            if(q.key!=Orbit&&(q.len<=0||px<q.rail-7||px>q.rail+q.len+7))return;
-            drag=q;start=previousX=px;startY=py;origin=yaw;pitchOrigin=pitch;Capture=true;Adjust();
+            if(!q.knob&&q.key!=Orbit&&(q.len<=0||px<q.rail-7||px>q.rail+q.len+7))return;
+            drag=q;start=previousX=px;startY=py;origin=q.knob?Value(q.key):yaw;pitchOrigin=pitch;Capture=true;Adjust();
         });
     }
     int wheelBalance,wheelKey=-2;
@@ -97,7 +102,7 @@ internal sealed partial class Studio {
     }
     protected override void OnMouseMove(MouseEventArgs e){Track(e);if(drag!=null)Safe(Adjust);}
     protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture){drag=null;if(dirtyParam)Safe(FlushParam);}base.OnMouseCaptureChanged(e);}
-    protected override void OnMouseUp(MouseEventArgs e){if(elapsed.ElapsedMilliseconds-lastMove>110)coast=0;if(dirtyParam)Safe(FlushParam);Capture=false;drag=null;base.OnMouseUp(e);}
+    protected override void OnMouseUp(MouseEventArgs e){if(elapsed.ElapsedMilliseconds-lastMove>110)coast=0;if(dirtyParam)Safe(FlushParam);Capture=false;drag=null;lastEditGroup=-1;base.OnMouseUp(e);}
     protected override void OnMouseLeave(EventArgs e){hover=null;px=py=-100;Invalidate();}
     static GraphicsPath Rect(float x,float y,float w,float h,float r){
         var p=new GraphicsPath();
@@ -262,15 +267,15 @@ internal sealed partial class Studio {
         if(cinema!=null)return;
         items.Clear();
         g=e.Graphics;g.Clear(Bg);
-        zoom=Math.Min(ClientSize.Width/(float)W,ClientSize.Height/(float)H);
-        dx=(ClientSize.Width-W*zoom)*.5f;dy=(ClientSize.Height-H*zoom)*.5f;
+        zoom=Math.Min(ClientSize.Width/(float)ViewW,ClientSize.Height/(float)ViewH);
+        dx=(ClientSize.Width-ViewW*zoom)*.5f;dy=(ClientSize.Height-ViewH*zoom)*.5f;
         g.TranslateTransform(dx,dy);g.ScaleTransform(zoom,zoom);
         g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
         for(int i=0;i<3;i++){
             var f=formats[i];f.Alignment=(StringAlignment)i;f.LineAlignment=StringAlignment.Center;
             f.FormatFlags=StringFormatFlags.NoWrap;f.Trimming=StringTrimming.EllipsisCharacter;
         }
-        Desk();Feedback();
+        if(compact)CompactDesk();else Desk();FocusMark();Feedback();
         Reveal();g=null;
         // Painting never resets the telemetry or display clock.
     }

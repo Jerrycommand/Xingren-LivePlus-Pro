@@ -21,10 +21,10 @@ internal sealed partial class Studio {
         return Color.FromArgb((int)(((a>>16)&255)*(1-t)+((b>>16)&255)*t),(int)(((a>>8)&255)*(1-t)+((b>>8)&255)*t),(int)((a&255)*(1-t)+(b&255)*t));
     }
     void Palette(float t){
-        Bg=Blend(0x141415,0xffffff,t);Panel=Blend(0x1e1e20,0xf6f6f7,t);
-        Block=Blend(0x333336,0xe9e9eb,t);Edge=Blend(0x38383b,0xdfdfe2,t);
-        White=Blend(Gray(255),Gray(13),t);Sub=Blend(Gray(180),Gray(78),t);
-        Faint=Blend(Gray(163),Gray(101),t);Green=Blend(0x5ee4bf,0x00755b,t);
+        Bg=Blend(0x0f1317,0xf2f5f6,t);Panel=Blend(0x191f25,0xffffff,t);
+        Block=Blend(0x29333c,0xe1ebec,t);Edge=Blend(0x343e45,0xd3dedf,t);
+        White=Blend(0xf1f5f7,0x14242c,t);Sub=Blend(0xb8c6ce,0x415560,t);
+        Faint=Blend(0x98aab6,0x546671,t);Green=Blend(0x65e7c3,0x006b58,t);
         Grey=Blend(Gray(93),Gray(166),t);
         BackColor=Bg;ForeColor=White;UpdateCaption();
     }
@@ -32,7 +32,7 @@ internal sealed partial class Studio {
         Palette(Appearance.Light?1:0);
         yaw=targetYaw;
         bool animate=true;try{animate=SystemInformation.IsMenuAnimationEnabled;}catch(Exception){}
-        motion=animate;
+        motion=Appearance.Motion(animate)&&!SystemInformation.HighContrast;
         for(int k=0;k<20;k++)positions[k]=Value(k);
     }
     Bitmap oldLook;
@@ -55,6 +55,11 @@ internal sealed partial class Studio {
             g.DrawImageUnscaled(oldLook,0,0);
         }
         g.Restore(st);
+    }
+    void ReduceMotion(bool reduced){
+        motion=!reduced;coast=0;if(!motion)ClearReveal();
+        if(!test)Safe(delegate{Appearance.SaveMotion(motion);});
+        Invalidate();
     }
     void Theme(){
         ClearReveal();
@@ -134,7 +139,7 @@ internal sealed partial class Studio {
         if(phase<1){phase=Math.Min(1,phase+dt*1.9f);Invalidate();}
         if(ripple<1){ripple=motion?Math.Min(1,ripple+dt*3.1f):1;moving=true;}
         bool active=moving||drag!=null||time-lastPeak<720||cinema!=null;
-        int next=motion?(active?16:33):(moving||drag!=null?16:Running||Preview?50:100);
+        int next=compact||page==4?(active?25:80):motion?(active?16:33):(moving||drag!=null?16:Running||Preview?50:100);
         if(arena==null&&graphicsError!=""&&cinema!=null)next=Math.Max(next,43);
         if(clock.Interval!=next)clock.Interval=next;
         if(moving&&cinema==null)Invalidate();

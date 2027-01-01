@@ -1,7 +1,7 @@
-﻿param([string]$Exe="$PSScriptRoot\Xingren-LivePlus-4.0.0-win-x64.exe")
+﻿param([string]$Exe="$PSScriptRoot\Xingren-LivePlus-Pro-5.0.0-win-x64.exe")
 $ErrorActionPreference='Stop'
 $Exe=(Resolve-Path -LiteralPath $Exe).Path
-if ((Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash -ne '4a22b1e733d63ca1a4124debaf3d918d8a0e58725357abf180f518191550bca8') {throw 'Use the original historical release executable.'}
+if ((Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash -ne '563ebd6d010f8be93e9dda0709e1341f952bf689110c68c4499aa3d813891dd4') {throw 'Use the original historical release executable.'}
 Set-Location -LiteralPath $PSScriptRoot
 [void][IO.Directory]::CreateDirectory("$PSScriptRoot\work")
 $resources=@{'effect'='FrontRow3.dll'; 'visuals'='Aurora.dll'; 'EqualizerAPO-x64-1.4.2.exe'='EqualizerAPO-x64-1.4.2.exe';'EqualizerAPO-src-1.4.2.zip'='EqualizerAPO-src-1.4.2.zip'}

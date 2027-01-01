@@ -34,7 +34,7 @@ internal sealed partial class Studio {
         bool hiddenMouse,software;
         internal Cinema(Studio owner){
             host=owner;
-            Text="星稔 Live+   ·   全屏声场";
+            Text="星稔 Live+ Pro   ·   全屏声场";
             AutoScaleMode=AutoScaleMode.None;
             FormBorderStyle=FormBorderStyle.None;
             BackColor=Color.Black;

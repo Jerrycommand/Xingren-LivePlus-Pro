@@ -8,9 +8,9 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Linq;
 using System.Threading;
-class V4Check {
+class ProCheck {
     const BindingFlags F=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance|BindingFlags.Static;
-    static Assembly asm=Assembly.LoadFile(Path.GetFullPath("星稔 Live+ 4.exe"));
+    static Assembly asm=Assembly.LoadFile(Path.GetFullPath("星稔 Live+ Pro.exe"));
     static object Get(object obj,string k){return (obj as Type??obj.GetType()).GetField(k,F).GetValue(obj is Type?null:obj);}
     static void Set(object obj,string k,object v){(obj as Type??obj.GetType()).GetField(k,F).SetValue(obj is Type?null:obj,v);}
     static object Run(object obj,string k,params object[] args){return (obj as Type??obj.GetType()).GetMethod(k,F).Invoke(obj is Type?null:obj,args);}
@@ -50,7 +50,7 @@ class V4Check {
         cases["new"]=new byte[0];
         cases["original-demo"]=(byte[])Run(Deploy,"Payload","demo");
         cases["mixed encoding + custom EQ"]=new byte[]{35,32,227,138,98,13,10};
-        foreach(int v in new[]{2,3,4})foreach(bool demo in new[]{false,true})
+        foreach(int v in new[]{2,3,4,5})foreach(bool demo in new[]{false,true})
             cases[v+"-"+demo]=bytes.GetBytes("\r\n"+(string)Run(Deploy,"Legacy",v,id,demo));
         
         foreach(var item in cases){
@@ -58,9 +58,9 @@ class V4Check {
             var next=(byte[])Run(Deploy,"Edit",patched,other,dll);
             var back=(byte[])Run(Deploy,"Edit",next,Guid.Empty,dll);
             var t=bytes.GetString(next);
-            Test(back.SequenceEqual(item.Value)&&t.Contains(other.ToString("B"))&&t.Contains("Xingren4.dll")&&!t.Contains("XingrenPreview.dll")&&!t.Contains("XingrenLive.dll")&&!t.Contains("FrontRow2.dll"),"switch and restore byte-identical "+item.Key);
+            Test(back.SequenceEqual(item.Value)&&t.Contains(other.ToString("B"))&&t.Contains("XingrenPro.dll")&&!t.Contains("Xingren4.dll")&&!t.Contains("XingrenPreview.dll")&&!t.Contains("XingrenLive.dll")&&!t.Contains("FrontRow2.dll"),"switch and restore byte-identical "+item.Key);
         }
-        foreach(string k in new[]{"4-False","3-False","2-True"}){
+        foreach(string k in new[]{"5-False","4-False","3-False","2-True"}){
             var bad=bytes.GetBytes(bytes.GetString(cases[k]).Replace("post-mix","modified"));
             bool reject=false;try{Run(Deploy,"Edit",bad,id,dll);}catch(TargetInvocationException e){reject=e.InnerException is IOException;}
             Test(reject,"protect edited legacy block "+k);
@@ -103,16 +103,56 @@ class V4Check {
         bool blocked=false;try{Run(broken,"Export",target);}catch(TargetInvocationException e){blocked=e.InnerException is InvalidDataException;}
         Test(blocked&&File.ReadAllBytes(target).SequenceEqual(orig),"invalid preset keeps prior file");
         Run(f,"ChoosePreset",0);Frame();
+        string xr=Path.Combine(dir,"智能.xrp");
+        Run(f,"SelectNetwork",2);Set(f,"expression",1.261f);Run(f,"WritePro",xr);Run(f,"WritePro",xr);
+        Run(f,"SelectNetwork",1);Run(f,"ChoosePreset",4);Set(f,"expression",.4f);Run(f,"LoadSound",xr);
+        Test((int)Get(f,"network")==2&&(int)Get(f,"bank")==0&&Math.Abs((float)Get(f,"expression")-1.261f)<.00001f,"Pro preset roundtrip");
+        File.WriteAllText(xr,"XingrenPro/1 3 NaN\n"+(string)Run(Get(f,"mix"),"Encode"));
+        bool fail=false;try{Run(f,"LoadSound",xr);}catch(TargetInvocationException ex){fail=ex.InnerException is InvalidDataException;}
+        Test(fail&&(int)Get(f,"network")==2,"reject invalid Pro preset without changing network");
+        Run(f,"SelectNetwork",3);Set(f,"expression",1f);
     }
     static void RunCheck(){
         Routes();
         f.ClientSize=new Size(1200,780);Set(f,"motion",false);
         Run(f,"ReloadV2");SkinMode(false);Run(f,"Demo");
-        Profiles();Run(f,"Navigate",1);
+        Profiles();
+        bool pictures=Environment.GetEnvironmentVariable("XR_CAPTURE")=="1";
+        bool partial=Environment.GetEnvironmentVariable("XR_TEST_UI_ONLY")=="1";
+        for(int i=0;i<35;i++)Frame();
+        Draw(pictures?"home":""); Key(Keys.D4);SkinMode(true);Frame();Draw(pictures?"monitor":"");
+        if(!partial)Test(((float[])Get(Get(f,"now"),"spectrum")).Any(v=>v>.000001f),"Pro meters connected");
+        Hit(1080,160);Test((bool)Get(f,"holdPlot"),"freeze graph");Hit(1080,160);
+        Key(Keys.D3);Frame();Draw();Key(Keys.D1);Frame();Draw();Key(Keys.Space);Frame();Draw();
+        Test((bool)Get(f,"immersive"),"home navigation");
+        float before=(float)Run(f,"Value",1);
+        Mouse("Down",265,630);Mouse("Move",278,609);Mouse("Up",278,609);Frame();
+        Test((float)Run(f,"Value",1)>before,"rotary pointer");
+        Key(Keys.Control|Keys.Z);Test((float)Run(f,"Value",1)==before,"undo gesture");
+        Key(Keys.Control|Keys.Y);Test((float)Run(f,"Value",1)>before,"redo gesture");
+        Key(Keys.Control|Keys.M);Frame();Draw();Test((bool)Get(f,"compact"),"compact mode");
+        f.ClientSize=new Size(510,246);Draw();Key(Keys.Control|Keys.M);Frame();
+        Test(!(bool)Get(f,"compact")&&f.ClientSize.Width==1200,"window restored");
+        Key(Keys.Tab);Key(Keys.Enter);Frame();
+        Key(Keys.D1);Frame();Draw();
+        var zones=(System.Collections.IList)Get(f,"items");
+        int index=Enumerable.Range(0,zones.Count).First(j=>(int)Get(zones[j],"key")==1);
+        Set(f,"focusItem",index);float start=(float)Run(f,"Value",1);
+        Key(Keys.Right);Test(Math.Abs((float)Run(f,"Value",1)-start-.01f)<.001f,"focused arrow step");
+        f.ClientSize=new Size(960,624);Frame();Draw();Test((float)Get(f,"zoom")>.799f,"960x624 console layout");
+        f.ClientSize=new Size(1200,780);Frame();Draw();
+        using(var native=(Form)Run(f,"ControlPanel")){
+            var fields=native.Controls.OfType<TableLayoutPanel>().First().Controls.OfType<NumericUpDown>().ToList();
+            Test(fields.Count==18&&fields.All(z=>!string.IsNullOrEmpty(z.AccessibleName)),"named native numeric controls");
+            fields[0].Value=112;Test(Math.Abs((float)Run(f,"Value",1)-1.12f)<.0001f,"numeric edits routed");
+        }
+        Key(Keys.F3);Frame();Key(Keys.F3);SkinMode(false);
+        Key(Keys.D2);Frame();Draw();if(partial){Run(f,"Demo");return;}
+        Run(f,"ChoosePreset",0);Run(f,"SelectNetwork",3);
         for(int i=0;i<30;i++)Frame();
-        Test((int)Get(f,"network")==2&&(int)Get(Get(f,"now"),"selectedNet")==2,"embedded gen2 network ack");
+        Test((int)Get(f,"network")==3&&(int)Get(Get(f,"now"),"selectedNet")==3,"embedded gen3 network ack");
         Test(((float[])Get(Get(f,"now"),"movement")).Any(v=>Math.Abs(v)>.001f),"live motion telemetry");
-        if(Environment.GetEnvironmentVariable("XR_CAPTURE")=="1")Draw("network");
+        Hit(1013,195);for(int i=0;i<5;i++)Frame();Test((int)Get(Get(f,"now"),"selectedNet")==2,"gen2 ack");
         Hit(840,194);for(int i=0;i<6;i++)Frame();
         Test((int)Get(f,"network")==0&&(int)Get(Get(f,"now"),"selectedNet")==0,"disable network and receive ack");
         Hit(947,195);for(int i=0;i<6;i++)Frame();
@@ -124,10 +164,10 @@ class V4Check {
         Mouse("Down",952,282);Mouse("Move",1078,282);Mouse("Up",1078,282);Frame();
         Test((float)Get(f,"expression")>1.45,"emotion drag");
         Run(f,"Slot",1);Test((int)Get(f,"network")==1&&(float)Get(f,"expression")==1,"B has its own net");
-        Run(f,"Slot",0);Test((int)Get(f,"network")==2&&(float)Get(f,"expression")>1.45,"A has its own amount");
+        Run(f,"Slot",0);Test((int)Get(f,"network")==3&&(float)Get(f,"expression")>1.45,"A has its own amount");
         Draw();Mouse("Down",960,282,0,2);Frame();Test((float)Get(f,"expression")==1,"emotion double click");
         var pg=(System.IO.MemoryMappedFiles.MemoryMappedViewAccessor)Get(Get(f,"bus"),"page");
-        Test(pg.ReadInt32(3768)==2&&pg.ReadSingle(3772)==1,"saved settings on isolated page");
+        Test(pg.ReadInt32(3768)==3&&pg.ReadSingle(3772)==1,"saved settings on isolated page");
         Key(Keys.B);for(int i=0;i<4;i++)Frame();
         Test(pg.ReadSingle(8)==0&&pg.ReadInt32(4)==pg.ReadInt32(80),"bypass ack");
         Key(Keys.B);for(int i=0;i<4;i++)Frame();
@@ -138,7 +178,7 @@ class V4Check {
         try{
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             using(f=(Form)Activator.CreateInstance(Studio,F,null,new object[]{true},null)){
-                f.StartPosition=FormStartPosition.Manual;f.Location=new Point(-14000,-14000);f.ShowInTaskbar=false;f.Opacity=0;f.Show();Application.DoEvents();
+                f.StartPosition=FormStartPosition.Manual;f.Location=new Point(-14000,-14000);f.ShowInTaskbar=false;f.Opacity=0;f.CreateControl(); var offscreen=f.Handle;Run(f,"Arrange");
                 RunCheck();f.Close();
             }
             return 0;

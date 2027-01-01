@@ -1,13 +1,15 @@
 #include "model.h"
 #include "expression.h"
 #include "live4.h"
+#include "pro_model.h"
 typedef struct {
     Sense signal,output;
     Expression rendered;
     float trimAim[3],trimmed[3];
     Expression phrase;
-    int network,observed;
-    float participation,desiredNet,flare,desiredFlare,intensity,feeling[3],targetMood[6],mood[6],ease[3];
+    int network,observed,cursor,filled;
+    float recent[20][15],seq[60];
+    float newDrive,participation,desiredNet,flare,desiredFlare,intensity,feeling[3],targetMood[6],mood[6],ease[3];
     float alpha,confidence,est[FOUT],applied[FOUT],aim[FOUT],limAvg,adapt;
     float from[4],to[4],duck,guard;
     unsigned updates;
@@ -60,9 +62,45 @@ static void predictV4(const Expression *e,float *dst,float *feeling,float *offse
         }
     }
 }
+// The command rate is 20 Hz. Store every descriptor, including quiet and bypass hops.
+// Clamp startup lags to the oldest available observation, identical to neural.causal.
+static inline void rememberPhrase(Brain *b){
+    const float *f=b->phrase.x;
+    memcpy(b->seq,f,30*sizeof(float));
+    for(int j=0;j<2;j++){
+        int lag=j?20:5;
+        if(lag>b->filled)lag=b->filled;
+        const float *past=lag?b->recent[(20+b->cursor-lag)%20]:f;
+        float *dst=b->seq+30+j*15;
+        memcpy(dst,past,14*sizeof(float));dst[14]=lag?past[14]:f[16];
+    }
+    memcpy(b->recent[b->cursor],f,14*sizeof(float));
+    b->recent[b->cursor][14]=f[16];b->cursor=(b->cursor+1)%20;
+    if(b->filled<20)++b->filled;
+}
+static void predictPro(const float *f,float *dst,float *feeling,float *offset){
+    float u[60],a[64],b[48],c[32],raw[3],z[9]={0};
+    rawExpression(f,raw);
+    for(int i=0;i<60;i++)u[i]=clip((f[i]-pro_mu[i])*pro_inv[i],-3.5f,3.5f);
+    for(int h=0;h<3;h++){
+        dense(a,u,60,64,pro_p0+h*60*64,pro_p1+h*64);
+        dense(b,a,64,48,pro_p2+h*64*48,pro_p3+h*48);
+        dense(c,b,48,32,pro_p4+h*48*32,pro_p5+h*32);
+        for(int j=0;j<9;j++){
+            float sum=pro_p7[h*9+j];
+            for(int i=0;i<32;i++)sum+=c[i]*pro_p6[(h*32+i)*9+j];
+            if(j>=6)sum+=clip(raw[j-6],-2.5f,2.5f);
+            z[j]+=tanhf(sum)/3;
+        }
+    }
+    for(int j=0;j<6;j++)dst[j]=5*z[j];
+    for(int k=0;k<3;k++){
+        feeling[k]=tanhf(1.10f*atanhf(clip(z[k+6],-.999999f,.999999f)));offset[k]=feeling[k]-tanhf(clip(raw[k],-2.5f,2.5f));
+    }
+}
 static void startBrain(Brain *b,int fs){
     senseInit(&b->signal,fs);senseInit(&b->output,fs);
-    b->alpha=coeff(fs,180);b->network=2;b->intensity=1;
+    b->alpha=coeff(fs,180);b->network=3;b->intensity=1;
     b->ease[0]=coeff(fs,135);b->ease[1]=coeff(fs,82);b->ease[2]=coeff(fs,45);
     b->adapt=coeff(fs,325);
 }
@@ -72,7 +110,7 @@ static void startBrain(Brain *b,int fs){
 static inline void observeWet(Brain *b,float l,float r,int audition){
     if(!senseTick(&b->output,.5f*(l+r),.5f*(l-r)))return;
     describe(&b->rendered,&b->output);
-    if(audition||b->network!=2||b->desiredFlare<=.0001f){
+    if(audition||b->network<2||b->desiredFlare<=.0001f){
         memset(b->trimAim,0,sizeof b->trimAim);return;
     }
     const float *x=b->rendered.x;
@@ -84,19 +122,24 @@ static inline void follow(Brain *b,float mid,float side,float smart,float limit,
     b->limAvg+=b->adapt*((1-limit)-b->limAvg);
     if(senseTick(&b->signal,mid,side)){
         describe(&b->phrase,&b->signal);
-        float *f=b->signal.feature,range=0;
-        int v2=b->network==2;
+        float *f=b->signal.feature,range=0,legacyRange=0;
+        rememberPhrase(b);
+        int v2=b->network>=2;
         for(int i=0;i<12;i++){
-            float z=v2?(f[i]-live4_mu[i])*live4_inv[i]:(f[i]-net_mu[i])*net_inv[i];
+            float z=b->network==3?(f[i]-pro_mu[i])*pro_inv[i]:v2?(f[i]-live4_mu[i])*live4_inv[i]:(f[i]-net_mu[i])*net_inv[i];
             range+=fmaxf(0,fabsf(z)-2.6f);
+            if(b->network==3)legacyRange+=fmaxf(0,fabsf((f[i]-live4_mu[i])*live4_inv[i])-2.6f);
         }
+        // Broad pretraining material includes noise-like tails. Retain the original music envelope as a second gate.
+        range=fmaxf(range,legacyRange);
         float conf=sat((b->signal.level-2e-7f)*120000)*sat(1.2f-.115f*range);
         b->confidence=b->network?conf:0;
         const int enabled=b->network&&b->from[0]>.0001f&&conf>.001f;
         float delta[3]={0};
         memset(b->feeling,0,sizeof b->feeling);
         if(enabled){
-            if(v2)predictV4(&b->phrase,b->est,b->feeling,delta);
+            if(b->network==3)predictPro(b->seq,b->est,b->feeling,delta);
+            else if(v2)predictV4(&b->phrase,b->est,b->feeling,delta);
             else predict(f,b->est);
             ++b->updates;
         }else memset(b->est,0,sizeof b->est);
@@ -117,6 +160,12 @@ static inline void follow(Brain *b,float mid,float side,float smart,float limit,
             b->aim[3]=clip(k*(v[3]*.78f+.80f),-1.5f,1.2f);
             b->aim[4]=clip(k*(v[4]*.72f+.86f),-1.55f,1.25f);
             b->aim[5]=clip(k*(v[5]*.53f+.06f),-1.05f,1.05f);
+            if(b->network==3){
+                b->aim[0]=clip(k*(v[0]*.75f+.36f),-2.20f,1.40f);
+                b->aim[3]=clip(k*(v[3]*.70f+.52f),-1.5f,1.2f);
+                b->aim[4]=clip(k*(v[4]*.84f+.34f),-1.6f,1.25f);
+                b->aim[5]=clip(k*(v[5]*.71f-.22f),-1.3f,.88f);
+            }
         }else{
             b->aim[0]=clip(k*(v[0]*.95f+.48f),-2.65f,1.4f);
             b->aim[1]=clip(k*(v[1]*.86f-.40f),-1.9f,1.35f);
@@ -132,6 +181,7 @@ static inline void follow(Brain *b,float mid,float side,float smart,float limit,
         b->mood[i]+=b->ease[i%3]*(b->targetMood[i]-b->mood[i]);
     }
     for(int i=0;i<3;i++)b->trimmed[i]+=b->ease[i]*(b->trimAim[i]-b->trimmed[i]);
+    b->newDrive+=b->ease[1]*((b->network==3?b->desiredNet:0)-b->newDrive);
     b->participation+=b->ease[1]*(b->desiredNet-b->participation);
     b->flare+=b->ease[1]*(b->desiredFlare-b->flare);
     // Long reductions ease the onset drive. Short reductions never pull down the entire mix.

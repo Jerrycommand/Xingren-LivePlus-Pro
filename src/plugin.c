@@ -25,8 +25,9 @@ typedef struct {
     float history[208][4]; // 428
     int manual;float trim,makeup; // 3756,3760,3764
     int model;float intensity;int selected;float movement[3],emotion[3]; // 3768..3803
+    float spectrum[56];
 } Bus;
-_Static_assert(sizeof(Bus)<=4096 && offsetof(Bus,model)==3768 && offsetof(Bus,movement)==3780 && offsetof(Bus,manual)==3756 && offsetof(Bus,history)==428,"telemetry");
+_Static_assert(sizeof(Bus)<=4096 && offsetof(Bus,spectrum)==3804 && offsetof(Bus,model)==3768 && offsetof(Bus,movement)==3780 && offsetof(Bus,manual)==3756 && offsetof(Bus,history)==428,"telemetry");
 _Static_assert(offsetof(Bus,ack)==80 && offsetof(Bus,isAudio)==124,"protocol");
 typedef struct {Effect e;Dsp d;volatile Bus *bus;LONG seen;int hostBypass,pid,isAudio;DWORD until;Options opt;} Unit;
 static HMODULE module;
@@ -69,7 +70,7 @@ static void render(Effect *e,float **in,float **out,int n){
                 d->level.offset=powf(10,(isfinite(offset)?clip(offset,-12,0):0)*.05f);
                 if(!d->ready){d->level.mask=d->level.enabled;d->level.trim=d->level.offset;}
                 if(!d->ready)d->dry=d->dryTarget;
-                d->brain.network=model==-1?0:model==1?1:2;
+                d->brain.network=model==-1?0:model==1?1:model==2?2:3;
                 d->brain.intensity=model!=0&&isfinite(intensity)?clip(intensity,0,1.5f):1;
                 u->opt=settings;
                 if(!isfinite(p[7])||p[7]<.5f){p[SOLO]=0;u->opt.solo=0;}
@@ -95,6 +96,7 @@ static void render(Effect *e,float **in,float **out,int n){
                 b->left=sqrtf(d->leftEnergy);b->right=sqrtf(d->rightEnergy);
                 b->corr=clip(d->cross/(b->left*b->right+1.e-12f),-1,1);
                 b->selected=d->brain.observed;
+                proMeterReport(&d->pm,b->spectrum);
                 for(int j=0;j<3;j++){
                     b->movement[j]=d->brain.mood[j];b->emotion[j]=d->brain.feeling[j];
                 }
@@ -115,14 +117,14 @@ static intptr_t dispatch(Effect *e,int op,int idx,intptr_t val,void *ptr,float f
     switch(op){
         case 0: if(!u->bus)attach(u);return 1;
         case 1: if(u->bus)UnmapViewOfFile((void*)u->bus);free(u);return 1;
-        case 5: if(ptr)strcpy(ptr,"Xingren Live+");return 1;
+        case 5: if(ptr)strcpy(ptr,"Xingren Live+ Pro");return 1;
         case 10: init(&u->d,(f>=32000&&f<=192000)?(int)(f+.5f):0);u->seen=0;return 1;
         case 11: case 12: case 71: case 72:return 1;
         case 35:return 1;
         case 44:u->hostBypass=val!=0;u->seen=0;return 1;
-        case 45: case 48: if(ptr)strcpy(ptr,"Xingren Live+");return 1;
-        case 47:if(ptr)strcpy(ptr,"Xingren Live+");return 1;
-        case 49:return 4100;
+        case 45: case 48: if(ptr)strcpy(ptr,"Xingren Live+ Pro");return 1;
+        case 47:if(ptr)strcpy(ptr,"Xingren Live+ Pro");return 1;
+        case 49:return 5000;
         case 58:return 2400;
         default:return 0;
     }
@@ -133,6 +135,6 @@ __declspec(dllexport) Effect *VSTPluginMain(Callback host){
     (void)host;
     Unit *u=calloc(1,sizeof(Unit));if(!u)return NULL;
     u->e=(Effect){.magic=0x56737450,.dispatch=dispatch,.old=render,.set=set,.get=get,.programs=1,.inputs=2,.outputs=2,
-        .flags=16,.ratio=1,.id=0x58724c34,.version=4100,.replace=render};
-    init(&u->d,44100);return &u->e;
+        .flags=16,.ratio=1,.id=0x58724c35,.version=5000,.replace=render};
+    init(&u->d,45000);return &u->e;
 }

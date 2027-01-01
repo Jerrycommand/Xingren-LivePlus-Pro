@@ -6,8 +6,8 @@ using System.Windows.Forms;
 internal sealed partial class Studio {
     float focusNav,focusPatch,blendSlot,blendMatch=1,stageMidX,stageMidY;
     bool labelsVisible;
-    static readonly string[] pages={"聆听","调音台","智能调音","声位"};
-    static readonly string[] pageIcons={"phones","mix","auto","space"};
+    static readonly string[] pages={"聆听","调音台","智能调音","声位","监听"};
+    static readonly string[] pageIcons={"phones","mix","auto","space","monitor"};
     static readonly string[] presetTips={
         "人声和鼓组靠前，保留上方的空气感","突出鼓点和乐器的起音","保留音源的音色和宽度","增加前后与高度层次",
         "关闭空间发送，保留直达调音","暖厚的中频与集中人声","个人调音融合近场动态","轻调二代参数，保留个人音色"
@@ -15,7 +15,8 @@ internal sealed partial class Studio {
     const int railWidth=178;
     int page{get{return immersive?0:tab+1;}}
     void Navigate(int destination){
-        if(dirtyParam)FlushParam();
+        if(compact)CompactMode();
+        focusItem=-1;if(dirtyParam)FlushParam();
         immersive=destination<0;
         if(!immersive)tab=destination;
         sweep=0;hover=null;++revision;clock.Interval=16;Invalidate();
@@ -31,29 +32,31 @@ internal sealed partial class Studio {
     void Navigation(){
         Box(0,0,railWidth,H,0,Panel);
         Stroke(railWidth-1,0,railWidth-1,H,A(White,14));
-        Brand.Draw(g,33,34,15,White,Green,0);
-        T("星稔 Live+",56,15,118,34,19,White,0,true);
-        T("4.0",57,44,114,19,11.7f,Faint,0,false,true);
+        Brand.Draw(g,33,36,16,White,Green,0);
+        T("星稔 Live+",55,16,100,37,18,White,0,true);
+        Box(57,50,38,16,5,A(Green,31),A(Green,70));
+        T("PRO",57,49,38,17,10.5f,Green,1,true,true);
         float stretch=Math.Min(9,Math.Abs(navSpeed)*.32f);
-        Glass(12,91+focusNav*47-stretch/2,153,42+stretch,15,true,Over(12,91+focusNav*47,153,42));
-        for(int j=0;j<4;j++){
-            int n=j,y=91+47*j;
+        Glass(12,88+focusNav*46-stretch/2,153,42+stretch,15,true,Over(12,88+focusNav*46,153,42));
+        for(int j=0;j<pages.Length;j++){
+            int n=j,y=88+46*j;
             bool over=Over(12,y,153,42),on=page==j;
             if(!on&&over)Box(12,y,153,42,13,A(White,12));
-            Symbol(pageIcons[j],35,y+21,21,on?White:Sub);
-            T(pages[j],59,y,100,41,15,on||over?White:Sub,0,on);
+            Symbol(pageIcons[j],35,y+21,21,on?Green:Sub);
+            T(pages[j],56,y,91,41,15,on||over?White:Sub,0,on);
+            if(n>0)T(n.ToString(),134,y,20,42,11.5f,on?Green:Faint,1,false,true);
             Zone(12,y,153,42,delegate{Navigate(n-1);},-1,n==0?"聆听视图   ·   空格":pages[n]+"   ·   "+n);
         }
-        Stroke(24,295,151,295,Edge);
-        T("预设",26,308,74,27,13,Faint,0,true);
-        if(bank<0)T("已调整",92,308,57,27,12,Faint,2);
+        Stroke(24,332,151,332,Edge);
+        T("声音预设",24,343,74,27,13,Faint,0,true);
+        if(bank<0)T("已调整",94,343,57,27,12,Faint,2);
         if(bank>=0){
-            float y0=345+focusPatch*40;
+            float y0=379+focusPatch*38;
             Glass(12,y0,153,36,13,true,Over(12,y0,153,36));
             Box(12,y0,153,36,13,A(Green,Appearance.Light?33:27),A(Green,45));
         }
         for(int j=0;j<(savedV2==null?6:8);j++){
-            int n=j,y=345+40*j;bool on=bank==j,hotRow=Over(12,y,153,36);
+            int n=j,y=379+38*j;bool on=bank==j,hotRow=Over(12,y,153,36);
             if(hotRow&&!on)Box(12,y,153,36,11,A(White,15));
             for(int k=0;k<6;k++){
                 float h=mini[j,k]*.86f;
@@ -63,7 +66,7 @@ internal sealed partial class Studio {
             if(on)Symbol("check",143,y+18,16,Green);
             Zone(12,y,153,36,delegate{ChoosePreset(n);},-1,presetTips[n]);
         }
-        Stroke(24,699,151,699,Edge);
+        Stroke(24,698,151,698,Edge);
         Glyph(Appearance.Light?"moon":"sun",38,738,"切换深浅色   ·   F2",Theme);
         Glyph("help",87,738,"快捷键和使用帮助   ·   F1",Info);
         Glyph("wave",137,738,Preview?"退出无声自检":connected?"刷新系统连接":"无声自检，使用内置插件，不影响系统输出",
@@ -78,7 +81,7 @@ internal sealed partial class Studio {
         Symbol("down",494,36,16,Sub);
         Zone(200,14,316,45,SystemPage,-1,"选择耳机、接入系统或恢复旧版");
         // A/B is a temporary comparison, physically separate from the bypass.
-        T("对比",532,16,48,40,13,Faint,2);
+        Glyph("mini",548,36,"迷你控制器    Ctrl + M",CompactMode);
         Glass(592,18,102,36,18,false,Over(592,18,102,36));
         float width=48+Math.Min(8,Math.Abs(slotSpeed));
         Box(619+48*blendSlot-width*.5f,21,width,30,15,A(Appearance.Light?Color.White:Bg,229),A(White,45));
@@ -93,8 +96,8 @@ internal sealed partial class Studio {
         Glyph("file",789,36,"载入预设    Ctrl + O",delegate{Profile(false);});
         Glyph("save",834,36,"导出预设    Ctrl + S",delegate{Profile(true);});
         bool active=installed&&mix.p[0]>0,hotBtn=Over(881,16,155,40);
-        var ink=active||!installed?Bg:White;
-        Box(881,16,155,40,20,active||!installed?White:Panel,active||!installed?Color.Empty:Edge);
+        var ink=active||!installed?(Appearance.Light?Color.White:C(0x09271f)):White;
+        Box(881,16,155,40,20,active||!installed?Green:Panel,active||!installed?Color.Empty:Edge);
         if(hotBtn)Box(881,16,155,40,20,A(ink,26));
         Symbol(installed?"power":"phones",905,36,17.5f,ink);
         string status=installed?active?(Preview?"自检开启":Displaying?"效果开启":"等待信号"):"原声旁路":old?"接入新版":"系统接入";
@@ -110,10 +113,10 @@ internal sealed partial class Studio {
         Zone(x-18,y-18,36,36,action,-1,hint);
     }
     void Scene(){
-        float t=expansion,w=532+434*t,h=354+94*t;
+        float t=expansion,w=532+48*t,h=354+65*t;
         var b=new RectangleF(206,80,w,h);
-        stageMidX=b.X+w*.5f+24*t;
-        stageMidY=b.Y+h*.5f+8-24*AngleProgress;
+        stageMidX=b.X+w*.5f;
+        stageMidY=b.Y+h*.5f+12-24*AngleProgress;
         var cut=g.Save();
         using(var shape=Rect(b.X,b.Y,w,h,24)){
             g.SetClip(shape,CombineMode.Intersect);
@@ -136,8 +139,8 @@ internal sealed partial class Studio {
             using(var p=new Pen(A(White,22),1))g.DrawPath(p,shape);
         }
         float x=b.X+24,y=b.Y+18;
-        T(bank<0?"自定义":Mix.Title(bank),x,y,172,44,immersive?30:23,White,0,true);
-        if(immersive)T(bank<0?"保留当前调整，可用 Ctrl + S 导出":presetTips[bank],x+1,y+44,230,28,13,Sub);
+        T(bank<0?"自定义":Mix.Title(bank),x,y,172,44,immersive?27:23,White,0,true);
+        if(immersive)T("B I N A U R A L",x+2,y+40,144,20,10.5f,Sub,0,true,true);
         float right=b.Right-21;
         Glass(right-40,y+1,40,40,20,false,Over(right-40,y,40,40));
         StageKey("wide",right-20,y+21,OpenCinema,"全屏声场   ·   F11");
@@ -195,16 +198,6 @@ internal sealed partial class Studio {
         Zone(x-7,topY,width+14,height,null,k,hint);
         Hit hit=items[items.Count-1];hit.rail=a;hit.len=len;
     }
-    void Listening(){
-        T("快速调音",207,548,163,42,20,White,0,true);
-        Btn(EngineTitle(),351,552,199,35,delegate{Navigate(1);},false,false,"选择网络代际与情绪力度",13);
-        AutoSwitch(1129,570);
-        int[] keys={1,4,3,8};
-        string[] names={"鼓点力度","人声前移","乐器厚度","空间发送"};
-        string[] tips={"增强鼓点的起音，持续低音会收敛","增强中置的存在感，同频乐器也会受影响","调节 255 Hz 附近的厚度","调节所有虚拟声位的发送量"};
-        for(int i=0;i<4;i++)TrackControl(keys[i],names[i],209+i*250,625,208,tips[i],true);
-    }
-
     void LeftScope(){
         T("输出波形",207,451,142,38,17,White,0,true);
         if(page==3){
@@ -262,32 +255,32 @@ internal sealed partial class Studio {
         Row(11,"侧后层",675,"调节侧面及后方的虚拟声位");
     }
     readonly float[] gestures=new float[3];
-    static readonly string[] modelNames={"关闭","第一代","第二代"};
+    static readonly string[] modelNames={"关闭","第一代","第二代","第三代"};
     static readonly string[] axisNames={"乐句起伏","人声聚焦","鼓点起音"};
     static readonly string[] toneNames={"低频","厚度","中置","亮度","空气","宽度"};
     string EngineTitle(){
         if(network==0)return "神经网络已关闭";
-        return modelNames[network]+(mix.ai[0]==0?"    ·    力度为零":network==2?"    ·    情绪 "+Math.Round(expression*100)+"%":"    ·    音色校正");
+        return modelNames[network]+(mix.ai[0]==0?"    ·    力度为零":network>=2?"    ·    情绪 "+Math.Round(expression*100)+"%":"    ·    音色校正");
     }
     void Intelligence(){
         bool live=Displaying&&now.selectedNet==network&&mix.ai[0]>0&&network>0;
-        Section("神经网络",network==2?"乐句与音色   ·   本地推理":network==1?"六项音色校正":"保留快速动态",155);
+        Section("神经网络",network==3?"过去 1 秒  ·  本地推理":network>=2?"乐句与音色   ·   本地推理":network==1?"六项音色校正":"保留快速动态",155);
         Box(784,177,384,40,17,Panel);
-        for(int j=0;j<3;j++){
-            int k=j,x=787+126*j;
-            bool on=network==j,over=Over(x,180,126,34);
-            if(on||over)Glass(x,180,126,34,15,on,over);
-            T(modelNames[j],x,180,126,34,14,on?White:Sub,1,on);
-            Zone(x,178,126,38,delegate{SelectNetwork(k);},-1,k==2?"用现场配对样本学习强弱、主唱和起音":k==1?"使用 4 Preview 的网络权重":"关闭网络，保留手动调音与快速动态");
+        for(int j=0;j<4;j++){
+            int k=j;float x=787+94.5f*j;
+            bool on=network==j,over=Over(x,180,94.5f,34);
+            if(on||over)Glass(x,180,94.5f,34,15,on,over);
+            T(modelNames[j],x,180,94.5f,34,14,on?White:Sub,1,on);
+            Zone(x,178,94.5f,38,delegate{SelectNetwork(k);},-1,k==3?"联合当前与两个历史时刻，跟随演奏强弱变化":k==2?"用现场配对样本学习强弱、主唱和起音":k==1?"使用 4 Preview 的网络权重":"关闭网络，保留手动调音与快速动态");
         }
         if(network>0)Row(16,"网络力度",242,"同时影响音色和情绪，调到零将暂停网络推理");
         else T("网络校正已关闭。预设和快速动态仍可单独调整。",784,224,384,36,13,Sub);
-        if(network==2)Row(Emotion,"情绪力度",282,"只调节第二代对乐句、人声和鼓点的响应。双击恢复 100%");
-        else T(network==1?"选择第二代可调节乐句、人声和鼓点的动态表现。":"选择任一代网络恢复实时校正。",784,264,384,36,13,Faint);
+        if(network>=2)Row(Emotion,"情绪力度",282,"调节模型对乐句、人声和鼓点的响应。双击恢复 100%");
+        else T(network==1?"选择第二或第三代可调节乐句、人声和鼓点的动态表现。":"选择任一代网络恢复实时校正。",784,264,384,36,13,Faint);
         Box(784,308,384,131,16,Panel);
         for(int i=0;i<3;i++){
             int x=848+128*i;
-            bool show=network==2&&live;
+            bool show=network>=2&&live;
             float v=show?Clamp(gestures[i],-1.5f,1.5f):0;
             T(axisNames[i],x-61,313,122,24,12,Sub,1);
             Stroke(x-45,344,x+45,344,Edge,3);
@@ -345,9 +338,9 @@ internal sealed partial class Studio {
         T("独听时请保持系统音量不变。",784,661,383,29,13,Faint);
     }
     void DrawInspector(){
-        Stroke(759,86,759,692,Edge);
-        T(pages[tab+1],783,77,227,49,24,White,0,true);
-        T(Mix.Title(bank),993,81,169,42,14,Sub,2,true);
+        Box(762,80,426,615,21,A(Panel,160),Edge);
+        Symbol(pageIcons[tab+1],795,111,21,Green);T(pages[tab+1],814,86,200,49,21,White,0,true);
+        T(Mix.Title(bank),993,90,169,42,14,Sub,2,true);
         if(tab==0)Tuning();else if(tab==1)Intelligence();else Channels();
     }
     string FeedbackLabel(){
@@ -365,7 +358,7 @@ internal sealed partial class Studio {
         Round(214,742,4,ok?Green:Faint);
         T(FeedbackLabel(),228,716,168,29,14,White,0,true);
         T(Running?Math.Round(now.rate/1000.0,1)+" kHz    /    2 ch":hot?"Ctrl + Alt + B":"Windows   /   2 ch",228,743,169,22,12,Faint,0,false,true);
-        string info=tip!=""?tip:hover!=null&&drag==null?hover.hint:"";
+        string info=tip!=""?tip:focusItem>=0&&focusItem<items.Count?items[focusItem].hint:hover!=null&&drag==null?hover.hint:"";
         if(info!="")T(info,395,714,505,54,13,Sub,1);
         else if(immersive)Wave(412,729,448,6);
         else{
@@ -380,20 +373,27 @@ internal sealed partial class Studio {
         bool moving=focusNav!=page||bank>=0&&focusPatch!=bank;
         Cached(headLayer,new Rectangle(0,0,178,H),Navigation,id,moving||px<178&&px>=0);
         MainBar();
-        if(expansion<.995f){
+        if(page==4){
+            focusSeat=-1;
+            T("监听",204,75,115,43,24,White,0,true);
+            T(Preview?"测试信号":Displaying?"实时分析   /   立体声":"等待信号",281,76,308,44,14,Sub);
+            AutoSwitch(1126,99);ProMonitoring();Ribbon();return;
+        }
+        if(expansion<.999f){
             var save=g.Save();
-            float off=expansion*158;
+            float off=expansion*58;
             g.TranslateTransform(off,0);
             if(expansion<.8f){
                 int idx=items.Count;
                 long tag=revision*64L+tab*4+(Appearance.Light?1:0);
-                Cached(dockLayer,new Rectangle(755,74,434,624),DrawInspector,tag,tab!=0||px>754||expansion>0);
+                Cached(dockLayer,new Rectangle(755,74,440,630),DrawInspector,tag,tab!=0||px>754||expansion>0);
                 if(expansion>.025f)items.RemoveRange(idx,items.Count-idx);
             }
             g.Restore(save);
             if(expansion<.12f)LeftScope();
-        }else Listening();
+        }
         Scene();
+        if(expansion>=.999f&&immersive)Listening();
         Ribbon();
     }
 }

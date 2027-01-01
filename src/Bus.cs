@@ -43,14 +43,14 @@ internal sealed class Bus:IDisposable {
         return p;
     }
     internal int Send(float[] p,bool match){return Send(new Mix{p=p},match);}
-    internal int Send(Mix mix,bool match,float offset=0,int network=2,float expression=1){
+    internal int Send(Mix mix,bool match,float offset=0,int network=3,float expression=1){
         float[] p=mix.p;
         int g=unchecked((page.ReadInt32(4)&~1)+2);if(g==0)g=2;
         page.Write(4,g-1);Thread.MemoryBarrier();page.WriteArray(8,p,0,16);
         page.Write(72,1f);
         page.Write(3756,match?0:1);
         page.Write(3760,offset>=-12&&offset<=0?offset:0f);
-        page.Write(3768,network==0?-1:network==1?1:2);
+        page.Write(3768,network==0?-1:network==1?1:network==2?2:3);
         page.Write(3772,expression>=0&&expression<=1.5f?expression:1f);
         page.Write(76,mix.until);
         page.Write(128,Mix.Masks[mix.layout]);page.Write(132,mix.mute);page.Write(136,mix.solo);page.Write(140,3);

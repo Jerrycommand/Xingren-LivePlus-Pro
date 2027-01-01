@@ -157,7 +157,7 @@ internal sealed partial class Studio {
 
     bool immersive,inSpace;
     float expansion;
-    float enlarge{get{return .832f+.346f*expansion;}}
+    float enlarge{get{return .832f+.142f*expansion;}}
     float SpaceX(float x){return stageMidX+(x-345)*enlarge;}
     float SpaceY(float y){return stageMidY+(y-PlaneY)*enlarge;}
     float shiftX{get{return inSpace?(px-SpaceX(0))/enlarge:px;}}
