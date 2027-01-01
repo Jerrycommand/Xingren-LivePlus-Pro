@@ -42,13 +42,71 @@ internal sealed partial class Studio {
         g.Restore(old);
     }
     void TopRow(){
-        long id=revision*256L+slot*16+(Preview?8:0)+(Signal?4:0)+(connected?2:0)+(Appearance.Light?1:0);
+        long id=(bank+1)*128L+slot*64+(Preview?32:0)+(HasInput?16:0)+(connected?8:0)+(Appearance.Light?4:0)+(mix.p[0]>0?2:0)+(old?1:0);
+        id^=(long)device.GetHashCode()<<16;
         Cached(headLayer,new Rectangle(20,4,1095,121),Header,id,py<130&&px>=0);
     }
+    // During a drag, composite the stable inspector with just the live row.
+    // The row registers its own hit zone last, outside the cached layer.
+    int missingRow=-1;
+    Action drawRow;
     void Dashboard(){
+        bool scrub=tab==0&&drag!=null&&drag.key>=0&&drag.key<16&&tabTravel==0&&pageX==0;
         long id=revision*128L+tab*32+selected*2+(Appearance.Light?1:0);
-        Cached(dockLayer,new Rectangle(678,130,438,564),Inspector,id,
-            tab!=0||drag!=null&&drag.key!=Orbit||Over(678,130,438,564));
+        if(scrub){
+            missingRow=drag.key;
+            id=unchecked(-500L-missingRow*4L-(Appearance.Light?1:0));
+            for(int j=1;j<14;j++)if(j!=missingRow)id=unchecked(id*31+mix.Get(j).GetHashCode());
+        }
+        try{
+            Cached(dockLayer,new Rectangle(678,130,438,564),Inspector,id,
+                tab!=0||(!scrub&&Over(678,130,438,63)));
+        }finally{missingRow=-1;}
+        if(scrub&&drawRow!=null)drawRow();
+    }
+    // Lettering, capsule and glass bead are invariant to the camera angle.
+    // Keep their raster at native panel DPI, and composite only a live meter.
+    readonly Bitmap[] seatAtlas=new Bitmap[32];
+    float atlasScale;
+    bool atlasLight;
+    void ClearSeats(){
+        for(int i=0;i<seatAtlas.Length;i++){
+            if(seatAtlas[i]!=null)seatAtlas[i].Dispose();
+            seatAtlas[i]=null;
+        }
+    }
+    void SeatLabel(int k,float x,float y,float level){
+        float s=zoom*enlarge;
+        if(expansion>0&&expansion<1){
+            Box(x-23,y-11,47,22,10,A(Bg,201));
+            Pod(x-13,y,level,k>=10,true,false);
+            T(Mix.Names[k],x-8,y-13,32,26,12,White,1,true,true);
+            return;
+        }
+        if(atlasLight!=Appearance.Light||atlasScale!=s){ClearSeats();atlasScale=s;atlasLight=Appearance.Light;}
+        int id=level>.02f?16+k:k;
+        if(seatAtlas[id]==null){
+            var image=new Bitmap((int)Math.Ceiling(60*s),(int)Math.Ceiling(34*s),PixelFormat.Format32bppPArgb);
+            var outer=g;
+            try{
+                using(var canvas=Graphics.FromImage(image)){
+                    g=canvas;g.ScaleTransform(s,s);g.SmoothingMode=SmoothingMode.AntiAlias;
+                    g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+                    Box(7,6,47,22,10,A(Bg,211));
+                    Pod(17,17,id>15?.16f:0,k>=10,true,false,true);
+                    T(Mix.Names[k],22,4,32,26,12,White,1,true,true);
+                }
+            }finally{g=outer;}
+            seatAtlas[id]=image;
+        }
+        int x0=(int)Math.Round(dx+zoom*SpaceX(x-30)),y0=(int)Math.Round(dy+zoom*SpaceY(y-17));
+        var old=g.Save();
+        g.ResetTransform();g.DrawImageUnscaled(seatAtlas[id],x0,y0);
+        if(level>.02f){
+            using(var pen=new Pen(Green,1.48f*s){StartCap=LineCap.Round,EndCap=LineCap.Round})
+                g.DrawArc(pen,x0+7.55f*s,y0+7.55f*s,18.9f*s,18.9f*s,100,Math.Min(351,level*351+11));
+        }
+        g.Restore(old);
     }
     void Knob(float x,int y,bool lit,float heat){
         float r=6.5f+2*heat;

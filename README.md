@@ -1,18 +1,18 @@
-# 星稔 Live+ 3.0 · 历史版本
+# 星稔 Live+ 3.1 · 历史版本
 
-Windows 10 / 11 x64 耳机实时效果器。原程序文件版本 **3.0.0.0**，PE 构建时间为 **2026-12-25 23:10:27**（UTC+8）。此时间用于标记研发顺序，GitHub 补发日期以发行页为准。
+Windows 10 / 11 x64 耳机实时效果器。原程序文件版本 **3.1.0.0**，PE 构建时间为 **2026-12-25 23:59:01**（UTC+8）。此时间用于标记研发顺序，GitHub 补发日期以发行页为准。
 
-Front Row 从这一版起更名为星稔 Live+。默认使用「近场」预设，强拍时短暂收低反射声，持续触发限幅时约束起音增强。加入第一代本地推理和可旋转的 3D 舞台。
+沿用 3.0 的音频插件、第一代本地推理与 .fr3 设置。新增 Direct3D 11 舞台和全屏自动运镜，去除边缘色散，将仪表动画与参数回传分开，改善间歇信号和连续调参时的显示。按 F11 全屏，Esc 返回，空格暂停运镜，滚轮缩放。3.0 已正常接入时，先退出旧控制台再打开新版即可。
 
 ## 核对和使用
 
-发行附件 `Xingren-LivePlus-3.0.0-win-x64.exe` 保留原程序的字节内容。程序未签名。下载后使用 PowerShell 核对 SHA-256。
+发行附件 `Xingren-LivePlus-3.1.0-win-x64.exe` 保留原程序的字节内容。程序未签名。下载后使用 PowerShell 核对 SHA-256。
 
 ```powershell
-Get-FileHash .\Xingren-LivePlus-3.0.0-win-x64.exe -Algorithm SHA256
+Get-FileHash .\Xingren-LivePlus-3.1.0-win-x64.exe -Algorithm SHA256
 ```
 
-预期值为 `1ea2a8e2a93b82eac07bff7554046fd040614405ca1724328466825b1d2dc73f`。
+预期值为 `4cf61a7fd669b339c1b5cd0467e995c8e6032f36f75106179e3c0921224dc2e0`。
 
 1. 仅想了解历史界面时，优先使用「无声自检」。已安装更新版本时避免直接接入旧版或同时打开多个控制台。
 2. 如需系统处理，请备份当前配置，调低音量，在「系统接入」中检查 Equalizer APO、目标耳机及音频增强。首次安装宿主可能需要管理员权限及重启。选择「接入此耳机」并使用共享模式播放，建议 48 kHz 立体声。
@@ -21,7 +21,7 @@ Get-FileHash .\Xingren-LivePlus-3.0.0-win-x64.exe -Algorithm SHA256
 
 ## 构建
 
-使用 Windows x64、PowerShell 7、.NET Framework 4.8。推理权重已在 `src/model.h` 中，编译和使用无需训练素材。
+使用 Windows x64、PowerShell 7、.NET Framework 4.8、系统自带 D3DCompiler_47。推理权重已在 `src/model.h` 中，编译和使用无需训练素材。
 
 **复用原版 DLL**　将本版发行附件放在源码根目录，在此运行以下命令。恢复脚本先检查附件 SHA-256，再提取原版宿主、宿主源码和模块至 `work`。已有文件会保留，推荐在空白副本内操作。
 
@@ -33,7 +33,7 @@ Get-FileHash .\Xingren-LivePlus-3.0.0-win-x64.exe -Algorithm SHA256
 **从源代码重建全部模块**　准备 Zig 0.13.0 x64，并将 zig.exe 放入 PATH。通过上述恢复脚本或从 [Equalizer APO 1.4.2](https://sourceforge.net/projects/equalizerapo/files/1.4.2/) 准备 `work/EqualizerAPO-x64-1.4.2.exe` 与 `work/EqualizerAPO-src-1.4.2.zip`。构建脚本校验这两份宿主资源。
 
 ```powershell
-.\build-system.ps1 -Native -Zig zig
+.\build-system.ps1 -Native -Scene -Zig zig
 ```
 
 输出为 `星稔 Live+.exe`。另生成的独立试听工具需要自备配套素材。构建不会启动系统安装。编译器、时间戳和程序集标识会改变重建文件的散列。

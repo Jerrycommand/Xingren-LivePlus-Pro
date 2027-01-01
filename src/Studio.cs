@@ -7,13 +7,13 @@ using System.Windows.Forms;
 using System.Collections.Generic;
 
 [assembly:AssemblyTitle("星稔 Live+ • Headphone Studio")]
-[assembly:AssemblyVersion("3.0.0.0")]
+[assembly:AssemblyVersion("3.1.0.0")]
 
 internal sealed partial class Studio:Frame {
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint mod,uint key);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h,int id);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h,int attr,ref int value,int size);
-    readonly Timer clock=new Timer{Interval=42};
+    readonly SceneClock clock;
     readonly bool test;
     internal Mix mix=new Mix();
     Mix[] slots={Mix.Preset(0),Mix.Preset(5)};
@@ -65,10 +65,10 @@ internal sealed partial class Studio:Frame {
     bool Preview {get{return probe!=null;}}
     const int W=1136,H=752;
     internal Studio(bool isolated=false):base(true){
-        test=isolated;StartMotion();
+        test=isolated;clock=new SceneClock(this,delegate{Safe(Tick);});StartMotion();
         AutoScaleMode=AutoScaleMode.None;
         DoubleBuffered=true;ResizeRedraw=true;KeyPreview=true;
-        BackColor=Bg;ForeColor=White;Text="星稔 Live+     ·     耳机空间调音台";
+        BackColor=Bg;ForeColor=White;Text="星稔 Live+ 3.1     ·     耳机空间调音台";
         StartPosition=FormStartPosition.CenterScreen;
         MinimumSize=new Size(890,620);
         var room=Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -76,14 +76,13 @@ internal sealed partial class Studio:Frame {
         using(var g=Graphics.FromHwnd(IntPtr.Zero))scale=g.DpiX/96f;
         scale=Math.Min(scale,Math.Min((room.Width-64f)/W,(room.Height-96f)/H));
         ClientSize=new Size((int)(W*scale),(int)(H*scale));
-        clock.Tick+=delegate{Safe(Tick);};
         Shown+=delegate{
             int yes=Appearance.Light?0:1;try{DwmSetWindowAttribute(Handle,20,ref yes,4);}catch(EntryPointNotFoundException){}
             if(!test){Attach();HotKey();}else ReloadV2();
             if(!test)clock.Start();
         };
         FormClosing+=delegate{
-            clock.Stop();if(hot)UnregisterHotKey(Handle,303);Detach();
+            CloseCinema();clock.Stop();FlushParam();if(hot)UnregisterHotKey(Handle,303);Detach();
         };
     }
     void HotKey(){
@@ -96,14 +95,20 @@ internal sealed partial class Studio:Frame {
     void Safe(Action act){
         try{act();}catch(Exception e){Say(e.Message,8000);}
     }
+    static bool Same(Mix a,Mix b){
+        if(a.layout!=b.layout||a.mute!=b.mute)return false;
+        for(int i=1;i<20;i++)if(a.Get(i)!=b.Get(i))return false;
+        for(int i=0;i<16;i++)if(a.gains[i]!=b.gains[i])return false;
+        return true;
+    }
     int Bank(){
         for(int i=0;i<Mix.Banks.Length;i++){
             var c=Mix.Preset(i);c.p[0]=mix.p[0];
-            if(mix.Encode()==c.Encode())return i;
+            if(Same(mix,c))return i;
         }
         if(savedV2!=null)for(int k=6;k<=7;k++){
             var c=PersonalMix(k==6);c.p[0]=mix.p[0];
-            if(mix.Encode()==c.Encode())return k;
+            if(Same(mix,c))return k;
         }
         return -1;
     }
@@ -134,7 +139,7 @@ internal sealed partial class Studio:Frame {
             try{if(mix.solo!=0){mix.solo=0;bus.Send(mix,match);}}
             finally{if(Preview){probe.Dispose();probe=null;}else bus.Dispose();bus=null;}
         }
-        received=connected=false;now=new Reading();previous=0;last=0;
+        ResetDisplay();received=connected=false;now=new Reading();previous=0;last=0;
     }
     void SystemPage(){
         if(test)return;
@@ -161,21 +166,28 @@ internal sealed partial class Studio:Frame {
         }
         probe.Run(scratch,scratch.Length/2);
     }
-    int ticks;
+    long lastSelf=-100;
     void Tick(){
         if(mix.solo!=0&&unchecked(Environment.TickCount-mix.until)>=0){mix.solo=0;Send();}
         if(tip!=""&&unchecked(Environment.TickCount-tipUntil)>=0){tip="";Invalidate();}
-        Animate();
-        if(bus==null)return;
-        if(!test&&connected&&++ticks%120==0&&(!File.Exists(Deploy.Data)||Deploy.Bound(Deploy.Config)==Guid.Empty)){
-            Attach();HotKey();return;
+        FlushParam();
+        long ms=elapsed.ElapsedMilliseconds;
+        bool visible=WindowState!=FormWindowState.Minimized;
+        if(bus!=null){
+            if(!test&&connected&&ms>=nextConfig){
+                nextConfig=ms+7000;
+                if(!File.Exists(Deploy.Data)||Deploy.Bound(Deploy.Config)==Guid.Empty){Attach();HotKey();return;}
+            }
+            if(Preview&&visible&&(test||ms-lastSelf>=36)){Pulse();lastSelf=ms;}
+            if(spare.Read(bus)&&spare.count!=previous&&(Preview||spare.audio)){
+                previous=spare.count;var tmp=now;now=spare;spare=tmp;
+                received=true;stamp=Environment.TickCount;
+            }else if(!Running&&received){received=false;Invalidate();}
         }
-        if(Preview&&WindowState!=FormWindowState.Minimized)Pulse();
-        if(spare.Read(bus)&&spare.count!=previous&&(Preview||spare.audio)){
-            previous=spare.count;var tmp=now;now=spare;spare=tmp;
-            received=true;stamp=Environment.TickCount;
-            if(WindowState!=FormWindowState.Minimized&&(now.meter[2]>0||spare.meter[2]>0||now.ack!=spare.ack||now.count%10==0))Invalidate();
-        }else if(!Running&&received){received=false;Invalidate();}
+        if(!visible){clock.Interval=240;return;}
+        Animate();
+        if(cinema!=null){cinema.Step();return;}
+        if(bus!=null||motion)Invalidate();
     }
     void Send(){
         if(mix.p[0]==0){mix.solo=0;mix.p[15]=0;}
@@ -210,6 +222,8 @@ internal sealed partial class Studio:Frame {
     }
     void Info(){
         MessageBox.Show(this,
+            "星稔 Live+ 3.1    ·    "+(arena!=null?"Direct3D 11  /  "+arena.adapter:graphicsError==""?"初始化画面中":"兼容绘制  /  "+graphicsError)+"\n\n"+
+            "F11 打开全屏声场，Esc 或 F11 返回。全屏按空格暂停运镜，拖动查看，滚轮缩放，双击恢复自动运镜。F3 可减少动效。\n\n"+
             "使用系统接入选择耳机。二代已经运行时，只需接入同一输出。请不要同时使用两个面板修改配置。\n\n"+
             "B 切换旁路。仅在回执显示「处理生效」或「原声已回传」时确认链路。补偿只粗略衰减原声，严格对照请用单独的盲听工具。\n\n"+
             "点击声位编辑，空格展开沉浸视图，拖动背景旋转与俯仰，滚轮缩放，双击复位。声位代表双声道派生的虚拟发送。静音不影响直达声，独听暂时移除直达声，8 秒后恢复。独听时切勿调高音量。\n\n"+
@@ -221,6 +235,10 @@ internal sealed partial class Studio:Frame {
         base.WndProc(ref m);
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys k){
+        if(k==Keys.F11){
+            if((msg.LParam.ToInt64()&0x40000000)==0)Safe(OpenCinema);
+            return true;
+        }
         if(k==Keys.Space||k==Keys.F2||k==Keys.F3||k==Keys.B||k==Keys.F1||k==Keys.D1||k==Keys.D2||k==Keys.D3||k==Keys.Escape){
             if((msg.LParam.ToInt64()&0x40000000)==0)Safe(delegate{
                 if(k==Keys.B)Switch();
@@ -238,10 +256,14 @@ internal sealed partial class Studio:Frame {
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         if(args.Length==1&&args[0]=="--component-add")return Deploy.Helper(true);
         if(args.Length==1&&args[0]=="--component-remove")return Deploy.Helper(false);
+        bool theater=args.Length==1&&String.Equals(args[0],"--stage",StringComparison.OrdinalIgnoreCase);
         bool created;
         using(var guard=new System.Threading.Mutex(true,@"Local\XingrenLivePlusStudio",out created)){
             if(!created){MessageBox.Show("调音台已经打开。可用 Alt + Tab 切换。","星稔 Live+");return 0;}
-            using(var studio=new Studio())Application.Run(studio);
+            using(var studio=new Studio()){
+                if(theater)studio.Shown+=delegate{studio.BeginInvoke((Action)delegate{studio.Safe(studio.OpenCinema);});};
+                Application.Run(studio);
+            }
         }
         return 0;
     }

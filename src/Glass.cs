@@ -59,11 +59,8 @@ internal sealed partial class Studio {
                     float bow=bend*(.029f+.153f*rim*rim)+.035f*rimBand;
                     float sx=ox+(i-ox)-nx*bow*r,sy=j+nv*bow*r;
                     int ix=(int)Clamp(sx+.5f,2,w-3),iy=(int)Clamp(sy+.5f,2,h-3),k=ix+iy*w;
-                    float split=Sat(.11f*bow*r/scale);
-                    int shift=(nx>.35?1:nx<-.35?-1:0)+(nv>.35?-w:nv<-.35?w:0);
-                    float red=((source[k]>>16)&255)*(1-split)+((source[k-shift]>>16)&255)*split;
-                    float green=(source[k]>>8)&255;
-                    float blue=(source[k]&255)*(1-split)+(source[k+shift]&255)*split;
+                    int rgb=source[k];
+                    float red=(rgb>>16)&255,green=(rgb>>8)&255,blue=rgb&255;
                     float x2=2*nz*nx,y2=2*nz*nv;
                     float longBox=Sat(1-1.3f*Math.Abs(y2-.29f*x2-.81f+.28f*offset))*Sat(.64f-.72f*x2);
                     float strip=Sat(1-42*Math.Abs(nv+.25f*nx-.76f+offset*.3f))*Sat(-nx*2+.22f);
@@ -73,14 +70,12 @@ internal sealed partial class Studio {
                     float shine=16*sky+39*Power4(longBox)+41*strip+26*light+glint*109;
                     float reflect=fresnel*(87+124*sky)+rim*rim*16+rimBand*54;
                     float caustic=Power4(Sat(1-16*Math.Abs(cos-.205f)))*(.21f+.79f*Sat(nx*nx+.37f*nv));
-                    float dispersion=(edge*23+caustic*29+strip*8+rimBand*13)*nx;
                     float optics=reflect+shine+caustic*51;
                     float absorb=paper?.93f-.25f*rim-.21f*edge-.035f*sky:.965f;
                     float luminance=paper?optics*.64f:optics;
-                    float tint=sky*2+rim*rim*8;
-                    int rr=ByteRange(absorb*red+luminance-dispersion-tint*.48f);
-                    int gg=ByteRange(absorb*green+luminance+.1f*tint);
-                    int bl=ByteRange(absorb*blue+luminance+dispersion+tint);
+                    int rr=ByteRange(absorb*red+luminance);
+                    int gg=ByteRange(absorb*green+luminance);
+                    int bl=ByteRange(absorb*blue+luminance);
                     dest[q]=unchecked((int)0xff000000)|(rr<<16)|(gg<<8)|bl;
                 }
             }
@@ -106,14 +101,14 @@ internal sealed partial class Studio {
         Pool(foot.X,foot.Y,31,9,A(Color.Black,Appearance.Light?105:215));
         var floor=World(0,-.165,-.59);
         Pool(floor.X,floor.Y,100,31,A(Color.Black,94));
-        g.InterpolationMode=dist!=targetDist||targetYaw!=yaw||targetPitch!=pitch||drag!=null?InterpolationMode.NearestNeighbor:InterpolationMode.Bilinear;
+        g.InterpolationMode=InterpolationMode.Bilinear;
         g.PixelOffsetMode=PixelOffsetMode.Half;
         g.DrawImage(listener.Draw(yaw,pitch),345-n/2,cy-n/2,n,n);
     }
     void OpticalScene(){
         bool dynamic=drag!=null&&drag.key==Orbit||Math.Abs(yaw-targetYaw)+Math.Abs(pitch-targetPitch)+Math.Abs(dist-targetDist)>.003f;
         bool rebuild=lens==null||Math.Abs(lensYaw-yaw)+Math.Abs(lensTilt-pitch)+Math.Abs(lensDist-dist)>.0005||lensLight!=Appearance.Light;
-        float factor=dynamic?.75f:(zoom*enlarge>1.55f?2:1.5f);
+        float factor=dynamic?1f:(zoom*enlarge>1.55f?2:1.5f);
         if(lens!=null&&lens.Width!=(int)(glassW*factor)){DropLens();rebuild=true;}
         if(rebuild){
             Graphics hold=g;
@@ -154,7 +149,7 @@ internal sealed partial class Studio {
         var oldOp=g.CompositingMode;
         g.CompositingMode=CompositingMode.SourceCopy;
         g.PixelOffsetMode=PixelOffsetMode.Half;
-        g.InterpolationMode=InterpolationMode.NearestNeighbor;
+        g.InterpolationMode=dynamic?InterpolationMode.Bilinear:InterpolationMode.NearestNeighbor;
         g.DrawImage(display,glassX,glassY,glassW,glassH);
         g.PixelOffsetMode=PixelOffsetMode.Default;
         g.CompositingMode=oldOp;
@@ -189,13 +184,13 @@ internal sealed partial class Studio {
             if(hot||active){
                 var st=g.Save();g.SetClip(frame,CombineMode.Intersect);
                 Pool(x+w*Clamp((px-x)/w,.16f,.84f),y-.8f,w*.46f,5,A(Color.White,hot?125:72));
-                Pool(x+w*.8f,y+h,w*.27f,3,A(C(0x97dcf7),light?52:72));
-                Pool(x+w*.16f,y+h,w*.15f,2,A(C(0xf2b7a7),57));
+                Pool(x+w*.8f,y+h,w*.27f,3,A(Color.White,light?52:72));
+                Pool(x+w*.16f,y+h,w*.15f,2,A(Color.White,57));
                 g.Restore(st);
             }
         }
     }
-    void Pod(float x,float y,float level,bool high,bool on,bool selectedNode){
+    void Pod(float x,float y,float level,bool high,bool on,bool selectedNode,bool baseOnly=false){
         float r=5+(on?level*2.5f:0)+(selectedNode?1:0);
         if(level>.01f)Pool(x,y,15,15,A(Green,(int)(140*level)));
         using(var path=new GraphicsPath()){
@@ -210,7 +205,7 @@ internal sealed partial class Studio {
         }
         Ring(x,y,r,r,A(White,133),.7f);
         if(high)Ring(x,y,r+2.2f,r+2.2f,A(White,158),.85f);
-        if(on&&level>.02f){
+        if(!baseOnly&&on&&level>.02f){
             using(var p=new Pen(Green,1.5f){StartCap=LineCap.Round,EndCap=LineCap.Round})
                 g.DrawArc(p,x-r-3.7f,y-r-3.7f,2*r+7.4f,2*r+7.4f,100,Math.Min(347,level*350+12));
         }
@@ -231,9 +226,10 @@ internal sealed partial class Studio {
         }
     }
     void Soundfield(){
-        OpticalScene();
+        bool accelerated=RenderPanel();
+        if(!accelerated)OpticalScene();
         // The outer ticks use the measured output history, not a generated animation.
-        if(Running){
+        if(!accelerated&&Running){
             using(var p=new Pen(A(Green,151),1.32f)){
                 for(int j=0;j<104;j++){
                     int k=(now.cursor+j*2)%208*4;
@@ -259,7 +255,7 @@ internal sealed partial class Studio {
             var pos=Place(-42+a0*58-yaw*180/Math.PI,48-y0*25);
             Pool(pos.X,pos.Y,38,11,A(Color.White,Appearance.Light?99:28));
         }
-        StageLights();
+        if(!accelerated)StageLights();
         Seats(PlaneY);
         Direction();
     }
@@ -275,7 +271,8 @@ internal sealed partial class Studio {
         inSpace=false;
         g.Restore(state);
         T("空间声场",45,148,115,34,17,White,0,true);
-        T("3D   /   "+Math.Round(pitch*180/Math.PI)+"°",154,149,108,33,13,Faint,0,false,true);
+        T(Math.Round(pitch*180/Math.PI)+"°",137,149,50,33,13,Faint,0,false,true);
+        Btn("全屏",186,150,64,30,OpenCinema,false,false,"全屏声场   ·   F11    自动运镜，Esc 返回");
         Btn(immersive?"收起":"沉浸",254,150,78,30,delegate{immersive=!immersive;sweep=0;},immersive,false,"空格切换沉浸视图 · 点击声位返回编辑");
         float move=446*expansion;
         for(int i=0;i<4;i++){

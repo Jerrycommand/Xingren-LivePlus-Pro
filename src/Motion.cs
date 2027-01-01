@@ -105,6 +105,8 @@ internal sealed partial class Studio {
         long time=elapsed.ElapsedMilliseconds;
         float dt=Clamp((time-prevMs)*.001f,.001f,.06f);prevMs=time;
         if(WindowState==FormWindowState.Minimized)return;
+        UpdateDisplay(time,dt);
+        if(motion)sceneTime+=dt;
         float fast=motion?(float)(1-Math.Exp(-dt*22)):1;
         float slow=motion?(float)(1-Math.Exp(-dt*13)):1;
         bool moving=oldLook!=null;
@@ -127,18 +129,16 @@ internal sealed partial class Studio {
         }
         if(controlsMoving||pageX!=tab||tabTravel!=tab)revision++;
         moving|=controlsMoving;
-        float peak=Signal&&mix.p[0]>0?now.meter[5]:0;
+        float peak=mix.p[0]>0?displayKick:0;
         if(peak>.55&&prevHit<.46&&phase>.46f&&motion){phase=0;impact=peak;}
         prevHit=peak;
-        for(int i=0;i<16;i++){
-            energyGoal[i]=!Signal?0:Clamp(1+Db(now.v[i+6])/70,0,1);
-            To(ref energy[i],energyGoal[i],energyGoal[i]>energy[i]?fast:slow);
-        }
         if(phase<1){phase=Math.Min(1,phase+dt*1.9f);Invalidate();}
         if(ripple<1){ripple=motion?Math.Min(1,ripple+dt*3.1f):1;moving=true;}
-        int next=moving?16:Running||Preview?38:75;
+        bool active=moving||drag!=null||time-lastPeak<720||cinema!=null;
+        int next=motion?(active?16:33):(moving||drag!=null?16:Running||Preview?50:100);
+        if(arena==null&&graphicsError!=""&&cinema!=null)next=Math.Max(next,43);
         if(clock.Interval!=next)clock.Interval=next;
-        if(moving)Invalidate();
+        if(moving&&cinema==null)Invalidate();
     }
     void Feedback(){
         if(ripple>=1||!motion)return;

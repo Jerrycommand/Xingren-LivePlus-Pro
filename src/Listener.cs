@@ -23,7 +23,7 @@ internal sealed class Listener:IDisposable {
     }
     struct Vertex { internal V pt,n;internal int material; }
     struct Pixel { internal float x,y,z,g; }
-    const int D=640;
+    const int D=1024;
     readonly List<Vertex> verts=new List<Vertex>();
     readonly List<int> faces=new List<int>();
     readonly Pixel[] screen;
@@ -50,7 +50,7 @@ internal sealed class Listener:IDisposable {
     }
     static V P(double x,double y,double z){return new V(x,y,z);}
     void Ball(double x,double y,double z,double rx,double ry,double rz,int mat){
-        Surface(18,10,mat,delegate(double u,double v){
+        Surface(24,14,mat,delegate(double u,double v){
             double b=PI*(v-.5),a=twice*u,rr=Math.Cos(b);
             return P(x+rx*Math.Sin(a)*rr,y+ry*Math.Sin(b),z+rz*Math.Cos(a)*rr);
         });
@@ -102,8 +102,14 @@ internal sealed class Listener:IDisposable {
             Pipe(.077*i,-.021,z-.012,.078*i,-.031,z-.014,.012,.011,1);
             Ball(.078*i,-.035,z-.014,.011,.015,.01,6);
         }
-        Ball(0,.001,z,.052,.032,.035,2);
-        Pipe(0,.084,z,0,-.019,z,.056,.046,5);
+        Ball(0,.001,z,.045,.03,.03,2);
+        Surface(40,15,5,delegate(double u,double v){
+            double r=.047+.009*v+.003*Math.Cos(v*twice);
+            double wave=(.0013*Math.Cos(5*twice*u)+.0008*Math.Sin(8*twice*u+3*v))*(1-v);
+            return P(Math.Sin(u*twice)*(r+wave),-.018+.102*v,z+Math.Cos(u*twice)*(.037+.006*v+wave));
+        });
+        Pipe(0,.089,z-.043,0,-.015,z-.038,.0016,.0016,11);
+        Ball(0,.092,z+.034,.048,.025,.021,5);
         Ball(0,.079,z,.057,.028,.043,5);
         Ball(0,.097,z,.039,.014,.036,3);
         Ball(0,.113,z,.025,.025,.024,6);
@@ -115,15 +121,38 @@ internal sealed class Listener:IDisposable {
         for(int i=-1;i<=1;i+=2)Ball(.044*i,.145,z,.008,.012,.009,6);
         Ball(0,.146,z-.045,.007,.008,.007,6);
         // Slightly raised hood and a narrow reflective seam on the back.
-        Ball(0,.081,z+.034,.041,.028,.018,0);
-        Pipe(-.029,.036,z+.042,.029,.036,z+.042,.0032,.0032,2);
+        Ball(0,.079,z+.035,.043,.026,.021,5);
+        Pipe(-.02,.032,z+.044,.02,.032,z+.044,.0021,.0021,11);
+        for(int i=-1;i<=1;i+=2){
+            Ball(i*.017,.151,z-.042,.0035,.004,.0025,2);
+            Pipe(i*.056,.057,z+.016,i*.070,.021,z+.019,.0015,.0015,0);
+            Ball(i*.049,.153,z,.008,.017,.014,11);
+            Ball(i*.054,.153,z,.005,.014,.012,0);
+            Ball(i*.057,.153,z,.003,.008,.007,8);
+        }
+        Surface(38,8,11,delegate(double u,double v){
+            double a=(u-.5)*3.38;
+            double rr=.052+.0025*Math.Sin(v*twice);
+            return P(Math.Sin(a)*rr,.156+1.115*rr*Math.Cos(a),z+.006+.006*Math.Cos(v*twice));
+        });
     }
     void MainStage(){
         // Stage apron, treads and projecting catwalk.
         Cube(0,-.124,-.663,.99,.094,.345,1);
-        Cube(0,-.073,-.665,1.014,.014,.368,0);
-        Cube(0,-.071,-.476,.994,.009,.011,4);
-        Cube(0,-.115,-.485,.968,.006,.008,0);
+        Cube(0,-.073,-.665,1.014,.014,.368,10);
+        Cube(0,-.071,-.476,.994,.006,.011,8);
+        Cube(0,-.115,-.485,.968,.004,.008,0);
+        for(int j=0;j<2;j++){
+            double y=-.167+j*.023;
+            Cube(0,y,-.655,1.138-j*.065,.023,.44-j*.035,11);
+            Cube(0,y+.011,-.655,1.141-j*.065,.0026,.441-j*.035,13);
+        }
+        Cube(0,-.069,-.390,.224,.008,.201,10);
+        Cube(0,-.084,-.285,.224,.004,.004,8);
+        for(int i=-4;i<=4;i++){
+            Cube(.101*i,-.051,-.516,.027,.023,.028,2);
+            Ball(.101*i,-.042,-.504,.009,.009,.008,4);
+        }
         Cube(0,-.118,-.39,.226,.092,.204,1);
         for(int side=-1;side<=1;side+=2){
             Cube(side*.111,-.07,-.39,.007,.008,.197,4);
@@ -140,33 +169,42 @@ internal sealed class Listener:IDisposable {
                 Cube(x,.184-j*.035,-.598+.003*j,.071,.032,.042,3);
                 Cube(x,.17-j*.035,-.574+.003*j,.068,.004,.004,0);
             }
+            Cube(side*.355,.069,-.761,.091,.274,.028,1);
             for(int j=0;j<3;j++){
-                double p=(.318+.034*j)*side;
-                Cube(p,.057,-.738,.027,.248-.018*j,.022,1);
-                Cube(p,.057,-.726,.009,.221-.018*j,.002,4);
+                double p=(.32+.033*j)*side;
+                Cube(p,.057,-.738,.029,.272-.017*j,.022,9);
+                Cube(p,.057,-.726,.001,.221-.018*j,.002,12);
             }
             for(int j=0;j<3;j++)Cube((.177+.085*j)*side,-.05,-.531,.071,.04,.054,3);
         }
-        Cube(0,.234,-.747,1.006,.022,.059,1);
+        for(int j=0;j<16;j++){
+            double x=-.475+j*.059375;
+            Pipe(x,.237,-.732,x+.02969,.27,-.732,.0026,.0026,0);
+            Pipe(x+.02969,.27,-.732,x+.059375,.237,-.732,.0026,.0026,0);
+        }
+        Cube(0,.271,-.736,.974,.006,.021,0);
+        Cube(0,.234,-.747,1.006,.016,.059,1);
         Cube(0,.236,-.708,.986,.007,.007,4);
         Cube(0,.078,-.756,.598,.275,.049,0);
-        Cube(0,.078,-.727,.583,.26,.018,3);
-        for(int j=-11;j<=11;j++){
-            double x=j*.024;
-            if(Math.Abs(j)<=3)continue;
-            double h=.14-.095*Math.Cos(1.5*j)*Math.Cos(.28*j);
-            Cube(x,.078,-.715,.013,h,.004,1);
-            Cube(x,.078,-.712,.002,h*.95,.003,0);
-        }
-        Star(.078,-.711,.067);
+        Cube(0,.078,-.727,.591,.267,.018,7);
+        for(int j=-1;j<=1;j+=2)Cube(.296*j,.078,-.716,.003,.268,.004,8);
         for(int j=-6;j<=6;j++){
-            Cube(.066*j,.209,-.694,.026,.022,.027,2);
+            Cube(.066*j,.209,-.694,.028,.022,.027,2);
             Ball(.066*j,.201,-.679,.009,.008,.008,4);
         }
     }
     internal Listener(){
         MainStage();Person();
         screen=new Pixel[verts.Count];vertices=verts.ToArray();indices=faces.ToArray();verts.Clear();faces.Clear();
+    }
+    internal void Mesh(out float[] data,out int[] tris){
+        data=new float[vertices.Length*7];tris=indices;
+        for(int i=0;i<vertices.Length;i++){
+            Vertex v=vertices[i];int k=i*7;
+            data[k]=(float)v.pt.x;data[k+1]=(float)v.pt.y;data[k+2]=(float)v.pt.z;
+            data[k+3]=(float)v.n.x;data[k+4]=(float)v.n.y;data[k+5]=(float)v.n.z;
+            data[k+6]=v.material;
+        }
     }
     static double Shade(V n,int type,V pos){
         double f=n.z<0?-1:1;
@@ -176,7 +214,8 @@ internal sealed class Listener:IDisposable {
         double softbox=Math.Max(0,1-4.3*Math.Abs(sky-.54));
         double rim=(1-z)*(1-z);
         double strip=Math.Max(0,1-6*Math.Abs(2*x*z-.78));
-        if(type==4)return 255;
+        if(type==4||type==8||type==12)return 255;
+        if(type==7||type==9)return 33;
         if(type==5)return Math.Min(251,164+78*key+40*rim);
         if(type==6)return Math.Min(245,126+77*key+16*rim);
         double light=type==2?15+38*key+24*rim+9*strip:
@@ -209,7 +248,7 @@ internal sealed class Listener:IDisposable {
         Array.Clear(pixels,0,pixels.Length);Array.Clear(depth,0,depth.Length);
         for(int i=0;i<screen.Length;i++){
             var obj=vertices[i];var p=obj.pt.Turn(c,s,cp,sp);var n=obj.n.Turn(c,s,cp,sp);
-            double scale=250/(1-.145*p.z);
+            double scale=(D/2.56)/(1-.145*p.z);
             screen[i]=new Pixel{x=(float)(D/2+scale*p.x),y=(float)(D/2-scale*p.y),z=(float)p.z+2,g=(float)Shade(n,obj.material,obj.pt)};
         }
         for(int j=0;j<indices.Length;j+=3)Triangle(screen[indices[j]],screen[indices[j+1]],screen[indices[j+2]]);

@@ -54,7 +54,7 @@ internal sealed partial class Studio {
             top=pitch>1.23f;Invalidate();return;
         }
         float t=(px-803)/207;
-        Apply(k,Low(k)+t*(High(k)-Low(k)));
+        Scrub(k,Low(k)+t*(High(k)-Low(k)));
     }
     protected override void OnMouseDown(MouseEventArgs e){
         base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
@@ -89,8 +89,8 @@ internal sealed partial class Studio {
         }
     }
     protected override void OnMouseMove(MouseEventArgs e){Track(e);if(drag!=null)Safe(Adjust);}
-    protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture)drag=null;base.OnMouseCaptureChanged(e);}
-    protected override void OnMouseUp(MouseEventArgs e){if(elapsed.ElapsedMilliseconds-lastMove>110)coast=0;Capture=false;drag=null;base.OnMouseUp(e);}
+    protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture){drag=null;if(dirtyParam)Safe(FlushParam);}base.OnMouseCaptureChanged(e);}
+    protected override void OnMouseUp(MouseEventArgs e){if(elapsed.ElapsedMilliseconds-lastMove>110)coast=0;if(dirtyParam)Safe(FlushParam);Capture=false;drag=null;base.OnMouseUp(e);}
     protected override void OnMouseLeave(EventArgs e){hover=null;px=py=-100;Invalidate();}
     static GraphicsPath Rect(float x,float y,float w,float h,float r){
         var p=new GraphicsPath();
@@ -134,8 +134,9 @@ internal sealed partial class Studio {
     }
     void Header(){
         Brand.Draw(g,46,34,16,White,Green,motion?(float)(elapsed.ElapsedMilliseconds*.001):0);
-        T("星稔 Live+",75,9,169,48,25,White,0,true);
-        Color badge=Preview||!Signal||mix.p[0]==0?Faint:Green;
+        T("星稔 Live+",75,9,151,48,25,White,0,true);
+        T("3.1",216,18,35,32,12,Faint,0,true,true);
+        Color badge=Preview||!HasInput||mix.p[0]==0?Faint:Green;
         Round(258,34,3.5f,badge);
         string s=Preview?"无声自检 · 独立实例":old?"二代已配置    "+device:connected?device:"尚未接入耳机";
         T(s,271,16,232,36,14,Sub);
@@ -144,7 +145,7 @@ internal sealed partial class Studio {
         if(!connected)Btn(Preview?"退出自检":"无声自检",598,16,98,36,Demo,Preview,false,"独立运行内嵌插件，不影响当前系统声音");
         else Btn("刷新连接",598,16,98,36,delegate{Attach();HotKey();});
         Btn("系统接入",700,16,112,36,SystemPage,false,!connected&&!Preview,"绑定耳机或还原二代配置");
-        string on=bus==null?"待接入":!Preview&&!Signal?(mix.p[0]==0?"请求旁路":"请求开启"):mix.p[0]==0?"已旁路":"已开启";
+        string on=bus==null?"待接入":!Preview&&!HasInput?(mix.p[0]==0?"请求旁路":"请求开启"):mix.p[0]==0?"已旁路":"已开启";
         Btn(on+"    B",821,16,130,36,Switch,false,bus!=null&&mix.p[0]>0,"切换原声与处理，实际状态以底部音频回执为准",14);
         Stroke(32,68,1104,68,Edge);
         T(bank<0?"自定":"预设",32,82,47,34,14,Faint);
@@ -166,7 +167,7 @@ internal sealed partial class Studio {
     }
     static readonly int[] Az={0,0,-30,30,-60,60,-90,90,-150,150,-32,32,-90,90,-148,148};
     static readonly int[] El={0,0,0,0,0,0,0,0,0,0,40,40,70,70,40,40};
-    float Level(int k){return Running&&mix.p[0]>0?energy[k]:0;}
+    float Level(int k){return ChannelEnergy(k);}
     void Pick(int k){selected=k;tab=2;immersive=false;sweep=0;Invalidate();}
     void Seat(int k,PointF p,PointF label){
         float x=label.X,y=label.Y;
@@ -177,12 +178,20 @@ internal sealed partial class Studio {
         if(!active){Ring(p.X,p.Y,2,2,Grey);return;}
         if(Math.Abs(p.Y-y)>6||Math.Abs(p.X-x)>6)Stroke(p.X,p.Y,x,y,A(Grey,162));
         if(hit)focusSeat=k;
+        if(!hit&&!focus&&!solo&&!off){
+            SeatLabel(k,x,y,lv);
+            SeatZone(k,x,y);
+            return;
+        }
         if((hit||focus||solo)&&k!=1)Beam(label,hit?1:.65f,k);
         if(focus||solo||hit)Glass(x-26,y-14,52,28,13,true,hit);
         else Box(x-23,y-11,47,22,10,A(Bg,201));
         Pod(x-13,y,lv,k>=10,!off||solo,hit||focus);
         T(Mix.Names[k],x-8,y-13,32,26,12,off&&!solo?Faint:White,1,true,true);
         if(off&&!solo)Stroke(x-6,y,x+19,y,Faint,1.5f);
+        SeatZone(k,x,y);
+    }
+    void SeatZone(int k,float x,float y){
         Zone(x-24,y-15,48,30,delegate{Pick(k);},-1,Mix.Full[k]+"  ·  "+(k==1?"独立低频发送":Az[k]+"° 方位  /  "+El[k]+"° 仰角")+"  ·  点击调整电平与独听");
     }
     readonly PointF[] places=new PointF[16],labels=new PointF[16];
@@ -219,33 +228,37 @@ internal sealed partial class Studio {
         T("输出波形",45,584,109,26,15,White,0,true);
         T("4.16 s",138,584,75,27,13,Faint,0,false,true);
         T("相关度",307,584,53,26,12,Sub);
-        T(Signal?now.v[25].ToString("+0.00;-0.00;0.00"):"—",362,584,59,27,14,Signal&&now.v[25]<0?Sub:White,0,true,true);
+        T(Displaying?Number(25).ToString("+0.00;-0.00;0.00"):"—",362,584,59,27,14,Displaying&&Number(25)<0?Sub:White,0,true,true);
         T("衰减",446,584,50,26,12,Sub);
-        T(Signal&&mix.p[0]>0?Signed(Db(now.meter[4]))+" dB":"—",490,584,84,27,14,Sub,0,true,true);
+        T(Displaying&&mix.p[0]>0?Signed(Db(Peak(4)))+" dB":"—",490,584,84,27,14,Sub,0,true,true);
         T("RMS",578,584,66,26,13,Faint,2,false,true);
         for(int i=0;i<2;i++){
             int y=628+33*i;var accent=i==0?White:Sub;
             T(i==0?"L":"R",45,y-12,26,24,13,accent,0,true,true);
             Stroke(72,y,565,y,Edge);
-            if(Running){
+            if(sourceCursor>=0){
                 var aMode=g.SmoothingMode;
                 g.SmoothingMode=SmoothingMode.None;
                 using(var p=new Pen(accent,1.5f)){
                     for(int j=0;j<208;j++){
-                        int k=((now.cursor+j)%208)*4+i*2;float x=72+j*2.38f;
-                        float max=Math.Min(1,now.wave[k+1]),min=Math.Max(-1,now.wave[k]);
+                        int k=TraceAt(j)+i*2;float x=72+j*2.38f;
+                        float max=Math.Min(1,trace[k+1]),min=Math.Max(-1,trace[k]);
                         if(max-min>.0001f)g.DrawLine(p,x,y-14*max,x,y-14*min);
                     }
                 }
                 g.SmoothingMode=aMode;
             }
-            T(Running&&now.v[26+i]>.00001f?Db(now.v[26+i]).ToString("0.0")+" dB":"—",567,y-12,78,24,13,Sub,2,false,true);
+            T(Displaying&&Number(26+i)>.00001f?Db(Number(26+i)).ToString("0.0")+" dB":"—",567,y-12,78,24,13,Sub,2,false,true);
         }
-        if(!Running)T(connected?"等待系统音频":"接入后显示左右声道的峰值包络",106,631,434,28,13,Faint,1);
+        if(sourceCursor<0)T(connected?"等待系统音频":"接入后显示左右声道的峰值包络",106,631,434,28,13,Faint,1);
     }
 
     bool litValue(int k){return sliderHeat[k==Channel?20:k]>.01f;}
     void Slider(int k,string caption,int y,Color tint,string hint=""){
+        if(k==missingRow){
+            drawRow=delegate{Slider(k,caption,y,tint,hint);};
+            return;
+        }
         float x=803,len=207,v=Value(k),t=Math.Max(0,Math.Min(1,(v-Low(k))/(High(k)-Low(k))));
         bool numeric=k==2||k==3||k==4||k==13||k==Channel;
         string val=numeric?(litValue(k)?v.ToString("+0.0#;-0.0#;0.0"):Signed(v))+" dB":k==19?(Math.Abs(v)<.005?"居中":(v>0?"R ":"L ")+(Math.Abs(v)*100).ToString("0.#")+"%"):(v*100).ToString("0.#")+"%";
@@ -288,18 +301,18 @@ internal sealed partial class Studio {
         LineLabel("神经音色校正","14  →  32  →  20  →  12  →  6",201);
         Slider(16,"网络力度",246,White,"设为零后停用推理，系数平滑回零。无需联网。");
         T("信号适用度",705,269,100,30,13,Sub);
-        float q=Signal&&mix.ai[0]>0?Math.Min(1,Math.Max(0,now.v[22])):0;
+        float q=Displaying&&mix.ai[0]>0?Math.Min(1,Math.Max(0,Number(22))):0;
         Box(805,282,204,4,2,Edge);Box(805,282,204*q,4,2,Green);
-        T(mix.ai[0]==0?"关闭":Signal?Math.Round(100*q)+"%":"—",1013,268,76,30,14,White,2,true);
+        T(mix.ai[0]==0?"关闭":Displaying?Math.Round(100*q)+"%":"—",1013,268,76,30,14,White,2,true);
         Box(705,313,384,124,12,Bg);
         string[] tag={"低频","厚度","中置","亮度","空气","宽度"};
         for(int k=0;k<6;k++){
             int x=738+k*63;
-            float v=Running?now.v[k]:0;v=Math.Min(3,Math.Max(-3,v));
+            float v=Displaying?Number(k):0;v=Math.Min(3,Math.Max(-3,v));
             T(tag[k],x-27,322,54,24,12,Sub,1);
             Stroke(x-18,373,x+18,373,Grey);
             if(Math.Abs(v)>.02)Box(x-5,373-Math.Max(0,v*10),10,Math.Abs(v)*10,3,v>=0?White:Sub);
-            T(Signal?Signed(v):"—",x-27,400,54,25,14,v>0?White:Sub,1,true,true);
+            T(Displaying?Signed(v):"—",x-27,400,54,25,14,v>0?White:Sub,1,true,true);
         }
         T("平滑后的修正建议 · dB",705,441,220,24,12,Faint);
         T(Running?"推理累计   "+now.updates:"等待输入",925,441,163,24,12,Sub,2);
@@ -308,7 +321,7 @@ internal sealed partial class Studio {
         Btn(mix.p[14]>0?"开启":"关闭",1011,484,78,32,delegate{mix.p[14]=1-mix.p[14];bank=Bank();Send();},mix.p[14]>0,false,"单独控制瞬态、密度保护和空间避让，网络力度独立生效。");
         Slider(17,"密度保护",542,White,"持续触发限幅时减小瞬态增强。");
         Slider(18,"空间避让",579,White,"强鼓点和侧声道活跃时降低反射，留出人声空间。");
-        T("保护系数    "+(Signal?now.v[23].ToString("0.00"):"—")+"          避让系数    "+(Signal?now.v[24].ToString("0.00"):"—"),705,597,380,28,13,Faint);
+        T("保护系数    "+(Displaying?Number(23).ToString("0.00"):"—")+"          避让系数    "+(Displaying?Number(24).ToString("0.00"):"—"),705,597,380,28,13,Faint);
         Slider(19,"左右平衡",655,White,"衰减相反一侧。原声旁路不受平衡影响。");
     }
     void Positions(){
@@ -368,19 +381,22 @@ internal sealed partial class Studio {
         Color tint=Preview||mix.p[0]==0?Sub:Signal?Green:Sub;
         Round(31,720,4,tint);T(status,45,703,146,32,13,White,0,true);
         T(Running?Math.Round(now.rate/1000.0,1)+" kHz  ·  2 ch":"— kHz  ·  2 ch",188,703,145,33,13,Sub,0,false,true);
-        T(Signal?"差值  "+(now.meter[1]==0?"0":Signed(Db(now.meter[1]))+" dB"):"差值  —",331,703,133,33,13,Sub);
-        T(Signal?"峰值  "+Signed(Db(now.meter[3]))+" dBFS":"峰值  —",463,703,151,33,13,Sub);
+        T(Displaying?"差值  "+(now.meter[1]==0?"0":Signed(Db(Peak(1)))+" dB"):"差值  —",331,703,133,33,13,Sub);
+        T(Displaying?"峰值  "+Signed(Db(Peak(3)))+" dBFS":"峰值  —",463,703,151,33,13,Sub);
         T(hot?"Ctrl + Alt + B   全局旁路":"B   窗口旁路",621,702,306,35,13,Faint,2);
         Btn(match?"旁路  ·  估算补偿":"旁路  ·  原始电平",944,703,168,33,delegate{match=!match;Send();},match,false,"估算补偿会改变旁路音量。按 B 验证原始信号时请选择原始电平。");
         string info=tip!=""?tip:hover!=null&&drag==null?hover.hint:"";
-        if(info!=""){
+        if(info!=""&&tip==""&&Displaying){
+            Box(623,701,305,37,8,Bg);
+            T(info,626,700,300,36,12,Faint,2);
+        }else if(info!=""){
             Box(178,698,754,42,10,Block,Grey);
             T(info,191,698,728,42,13,White,1);
         }
     }
     protected override void OnPaint(PaintEventArgs e){
         if(ClientSize.Width<2||ClientSize.Height<2)return;
-        long frameStarted=elapsed.ElapsedMilliseconds;
+        if(cinema!=null)return;
         items.Clear();
         g=e.Graphics;g.Clear(Bg);
         zoom=Math.Min(ClientSize.Width/(float)W,ClientSize.Height/(float)H);
@@ -393,12 +409,12 @@ internal sealed partial class Studio {
         }
         TopRow();g.TranslateTransform(0,dy/zoom);if(!immersive){Scope();Dashboard();}Stage();Feedback();g.TranslateTransform(0,dy/zoom);Footer();
         Reveal();g=null;
-        // Leave space for queued mouse and keyboard messages even on slow software displays.
-        if(clock.Enabled&&elapsed.ElapsedMilliseconds-frameStarted>=clock.Interval-3){clock.Stop();clock.Start();}
+        // Painting never resets the telemetry or display clock.
     }
     protected override void Dispose(bool disposing){
         if(disposing){
-            ClearReveal();headLayer.Dispose();dockLayer.Dispose();DropLens();listener.Dispose();clock.Dispose();foreach(Font f in fonts.Values)f.Dispose();foreach(var f in formats)f.Dispose();
+            CloseCinema();if(arena!=null){arena.Dispose();arena=null;}
+            ClearReveal();ClearSeats();headLayer.Dispose();dockLayer.Dispose();DropLens();listener.Dispose();clock.Dispose();foreach(Font f in fonts.Values)f.Dispose();foreach(var f in formats)f.Dispose();
         }
         base.Dispose(disposing);
     }
