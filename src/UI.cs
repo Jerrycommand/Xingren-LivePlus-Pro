@@ -51,6 +51,15 @@ internal class Window : Form
         int x=(int)Math.Max(0,sec);return string.Format("{0:00}:{1:00}",x/60,x%60);
     }
     internal void EndLayout(){ResumeLayout(true);}
+    internal void Fit(){
+        var area=Screen.FromControl(this).WorkingArea;
+        if(Height>area.Height||Width>area.Width){
+            Size original=ClientSize;
+            AutoScroll=true;AutoScrollMinSize=original;
+            Size=new Size(Math.Min(Width+22,area.Width),Math.Min(Height,area.Height));
+            CenterToScreen();
+        }
+    }
     protected override void Dispose(bool disposing){if(disposing)Help.Dispose();base.Dispose(disposing);}
 }
 internal sealed class RangeBar:Control

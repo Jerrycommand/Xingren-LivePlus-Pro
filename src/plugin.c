@@ -1,0 +1,99 @@
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <stddef.h>
+#include "stage.h"
+/* Minimal x64 stereo effect ABI. The host owns the user field. */
+typedef struct Effect Effect;
+typedef intptr_t (*Callback)(Effect*,int,int,intptr_t,void*,float);
+typedef void (*Audio)(Effect*,float**,float**,int);
+struct Effect {
+    int magic;Callback dispatch; Audio old;void (*set)(Effect*,int,float);float (*get)(Effect*,int);
+    int programs,parameters,inputs,outputs,flags; intptr_t reserved[2];
+    int delay,rq,oq;float ratio;void *object,*user;int id,version;
+    Audio replace;void *dbl;char padding[56];
+};
+_Static_assert(offsetof(Effect,replace)==120,"x64");
+typedef struct {
+    int magic;LONG gen;float param[COUNT];float match;DWORD until;
+    LONG ack,counter;int pid,fs;Meter meter;int isAudio;
+} Bus;
+_Static_assert(offsetof(Bus,ack)==80 && offsetof(Bus,isAudio)==124,"protocol");
+typedef struct {Effect e;Dsp d;volatile Bus *bus;LONG seen;int hostBypass,pid,isAudio;DWORD until;} Unit;
+static HMODULE module;
+BOOL WINAPI DllMain(HINSTANCE h,DWORD event,LPVOID arg){
+    (void)arg;if(event==DLL_PROCESS_ATTACH)module=h;return TRUE;
+}
+static void attach(Unit *u){
+    wchar_t path[MAX_PATH]; DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH);
+    if(n&&n<MAX_PATH){wchar_t *name=wcsrchr(path,L'\\');u->isAudio=name&&!_wcsicmp(name+1,L"audiodg.exe");}
+    u->pid=GetCurrentProcessId();
+    n=GetModuleFileNameW(module,path,MAX_PATH);
+    if(n<5||n>=MAX_PATH)return;
+    wcscpy(path+n-4,L".bus");
+    HANDLE file=CreateFileW(path,GENERIC_READ|GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                            NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(file==INVALID_HANDLE_VALUE)return;
+    HANDLE map=GetFileSize(file,NULL)==4096?CreateFileMappingW(file,NULL,PAGE_READWRITE,0,4096,NULL):NULL;
+    CloseHandle(file);
+    if(map){
+        u->bus=MapViewOfFile(map,FILE_MAP_WRITE,0,0,4096);CloseHandle(map);
+        if(u->bus){volatile int touch=u->bus->magic;(void)touch;}
+    }
+}
+static void render(Effect *e,float **in,float **out,int n){
+    Unit *u=(Unit*)e;volatile Bus *b=u->bus;Dsp *d=&u->d;
+    if(n<=0||!out||!in||!out[0]||!out[1]||!in[0]||!in[1])return;
+    if(b&&b->magic==0x324f5246&&d->fs){
+        LONG g=b->gen;
+        if(!(g&1)&&g&&(!d->ready||g!=u->seen)){
+            float p[COUNT];MemoryBarrier();
+            for(int j=0;j<COUNT;j++)p[j]=b->param[j];
+            float trim=b->match;DWORD until=b->until;
+            MemoryBarrier();
+            if(g==b->gen){
+                if(u->hostBypass)p[ON]=0;
+                u->until=until;
+                d->dryTarget=(!u->hostBypass && isfinite(trim)&&trim>=.25f&&trim<=1)?trim:1;
+                if(!d->ready)d->dry=d->dryTarget;
+                target(d,p);u->seen=g;
+            }
+        }
+        if(d->ready){
+            if(d->goal[SOLO]>0 && (LONG)(u->until-GetTickCount())<=0)d->goal[SOLO]=0;
+            Meter m;process(d,in[0],in[1],out[0],out[1],n,&m);
+            if(u->isAudio||!b->isAudio){
+                b->fs=d->fs;b->meter=m;b->pid=u->pid;b->isAudio=u->isAudio;
+                b->ack=u->seen;InterlockedIncrement(&b->counter);
+            }
+            return;
+        }
+    }
+    for(int ch=0;ch<2;ch++)if(in[ch]!=out[ch])memmove(out[ch],in[ch],(size_t)n*sizeof(float));
+}
+static intptr_t dispatch(Effect *e,int op,int idx,intptr_t val,void *ptr,float f){
+    Unit *u=(Unit*)e;(void)idx;
+    switch(op){
+        case 0: if(!u->bus)attach(u);return 1;
+        case 1: if(u->bus)UnmapViewOfFile((void*)u->bus);free(u);return 1;
+        case 5: if(ptr)strcpy(ptr,"Front Row");return 1;
+        case 10: init(&u->d,(f>=32000&&f<=192000)?(int)(f+.5f):0);u->seen=0;return 1;
+        case 11: case 12: case 71: case 72:return 1;
+        case 35:return 1;
+        case 44:u->hostBypass=val!=0;u->seen=0;return 1;
+        case 45: case 48: if(ptr)strcpy(ptr,"Front Row 2");return 1;
+        case 47:if(ptr)strcpy(ptr,"Front Row");return 1;
+        case 49:return 2000;
+        case 58:return 2400;
+        default:return 0;
+    }
+}
+static void set(Effect *e,int index,float value){(void)e;(void)index;(void)value;}
+static float get(Effect *e,int index){(void)e;(void)index;return 0;}
+__declspec(dllexport) Effect *VSTPluginMain(Callback host){
+    (void)host;
+    Unit *u=calloc(1,sizeof(Unit));if(!u)return NULL;
+    u->e=(Effect){.magic=0x56737450,.dispatch=dispatch,.old=render,.set=set,.get=get,.programs=1,.inputs=2,.outputs=2,
+        .flags=16,.ratio=1,.id=0x46725232,.version=2000,.replace=render};
+    init(&u->d,44100);return &u->e;
+}

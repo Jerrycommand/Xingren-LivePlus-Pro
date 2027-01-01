@@ -101,6 +101,7 @@ internal sealed class Wasapi : IDisposable
 
     // Preserve the endpoint ID selected by the user across device order changes and hot-unplug.
     private static volatile string[] ids;
+    internal static string DeviceId(int i){return ids[i];}
     public static string[] Devices()
     {
         IEnum selector = (IEnum)new Enumerator();
