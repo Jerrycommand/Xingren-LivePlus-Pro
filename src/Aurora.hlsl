@@ -1,4 +1,4 @@
-// Xingren Live+ 3.1 | A miniature concert under smoked crystal.
+// Xingren Live+ 4 Preview | A miniature concert under smoked crystal.
 // Right-handed model space: +Y up, the listening direction is -Z.
 // The display and room use the same perspective as the C# hit-test projection.
 cbuffer Frame : register(b0) {
@@ -98,12 +98,45 @@ float4 SkyPS(float4 position:SV_Position):SV_Target {
 struct GeoIn {float3 p:POSITION;float3 n:NORMAL;float id:TEXCOORD;};
 struct GeoOut {float4 position:SV_Position;float3 p:TEXCOORD0;float3 n:TEXCOORD1;
                nointerpolation float2 md:TEXCOORD2;};
+static const float2 seats[]={
+    float2(0,0),float2(0,0),float2(-30,0),float2(30,0),
+    float2(-60,0),float2(60,0),float2(-90,0),float2(90,0),
+    float2(-150,0),float2(150,0),float2(-32,40),float2(32,40),
+    float2(-90,70),float2(90,70),float2(-148,40),float2(148,40)};
+float3 positionOf(uint j){
+    float2 a=seats[j]*(PI/180);
+    float3 p=float3(sin(a.x)*cos(a.y),.69*sin(a.y),-cos(a.x)*cos(a.y));
+    if(j==0)p=float3(0,.334,-.816);
+    if(j==1)p=float3(-.666,-.086,.033);
+    float aerial=saturate((turn.w-.68)/.31);
+    p*=j==2||j==3?1.15-.16*aerial:j==6||j==7?.955:j==8||j==9?.90+.03*aerial:
+       j==10||j==11?1.075:j==12||j==13?.86:j>=14?1-.21*aerial:1;
+    return p;
+}
 GeoOut ModelVS(GeoIn v,uint instance:SV_InstanceID){
     GeoOut o;
-    float3 p=v.p;
+    float3 p=v.p,n=v.n;
+    if(v.id>=100){
+        uint id=(uint)(v.id-100+.5),j=id/8,part=id%8;
+        float level=sends[j/4][j%4];
+        if(level<0||(instance==0&&j>=10)){
+            o=(GeoOut)0;o.position=float4(-2,-2,0,1);return o;
+        }
+        float3 center=positionOf(j);
+        float3 front=normalize(-center),right=normalize(cross(float3(0,1,0),front)),up=cross(front,right);
+        float emphasis=abs(extra[0].x-j)<.4?1:0;
+        float size=(j>=10?.87:j==1?1.13:1.)*(1+emphasis*.13+.093*sq(saturate(level)));
+        float3 q=v.p;
+        if(j==1)q.xy*=float2(1.42,.88);
+        if(j==0){q.xy=float2(-q.y,q.x);n.xy=float2(-n.y,n.x);}
+        if(part==4||part==5)q.z+=sign(q.z)*saturate(level)*.012;
+        p=center+size*(right*q.x+up*q.y+front*q.z);
+        n=right*n.x+up*n.y+front*n.z;
+    }
+    o.p=p;o.n=n;o.md=float2(v.id,instance);
     if(instance==0)p.y=-.338-p.y;
     o.position=clipPosition(p);
-    o.p=v.p;o.n=v.n;o.md=float2(v.id,instance);return o;
+    return o;
 }
 float3 displayLED(float2 uv){
     float x=uv.x*3.4,y=uv.y*7.55;
@@ -177,6 +210,22 @@ float4 ModelPS(GeoOut i):SV_Target{
     if(m==11)col=float3(.048,.059,.081)+side*.095*ice+.14*spec;
     if(m==13)col=lerp(mint*(.6+.25*lev),finish*.29+spec*.4,saturate(abs(n.y)));
     if(m==12)col=pearl*(.6+.2*sin(p.x*12+T)+.15*lev);
+    if(m>=100){
+        uint material=(uint)(m-100),j=material>>3,part=material&7;
+        float e=saturate(sends[j/4][j%4]);
+        float selected=abs(extra[0].x-j)<.4?1:0;
+        float enabled=(extra[0].y>0&&(((uint)extra[0].z & (1u<<j))==0))?1:0;
+        float3 lightTone=lerp(j==1?float3(.97,.68,.39):j>=10?float3(.42,.75,1):mint,pearl,selected*.65);
+        float3 trim=lightTone*(.29+e*1.36+selected*.32)*enabled+.082*ice;
+        col=float3(.042,.063,.087)+finish*.16+spec*.31;
+        if(part==1)col=finish*.82+spec*.55+.105*pearl;
+        if(part==2)col=trim;
+        if(part==3)col=.048*ice+spec*.07+band(p.y,156,.039);
+        if(part==4)col=finish*.45+spec*.18+trim*.16;
+        if(part==5)col=.42*finish+.63*spec+trim*(.09+.38*e);
+        if(part==6)col=trim*.81+spec*.38;
+        if(part==0)col+=.17*trim*rim;
+    }
     if(i.md.y<.5){
         float fade=saturate(1-(p.y+.169)*2.42);
         float alpha=fade*fade*((m==7||m==8||m==9||m==4)?.53:.42);
@@ -223,11 +272,7 @@ struct Shine{
 };
 static const float2 corners[]={
     float2(-1,-1),float2(1,-1),float2(-1,1),float2(-1,1),float2(1,-1),float2(1,1)};
-static const float2 seats[]={
-    float2(0,0),float2(0,0),float2(-30,0),float2(30,0),
-    float2(-60,0),float2(60,0),float2(-90,0),float2(90,0),
-    float2(-150,0),float2(150,0),float2(-32,40),float2(32,40),
-    float2(-90,70),float2(90,70),float2(-148,40),float2(148,40)};
+
 Shine GleamVS(uint vertex:SV_VertexID){
     uint id=vertex/6;
     float2 uv=corners[vertex%6],pos=0;
@@ -255,14 +300,16 @@ Shine GleamVS(uint vertex:SV_VertexID){
         color=float4(lerp(mint,pearl,j<13?.86:.46),saturate(turn.x*1.2+.26)*(.62+.36*music.w));
     }else if(id<60){
         uint j=id-44;
-        float2 a=seats[j]*(PI/180);
-        float3 p=float3(sin(a.x)*cos(a.y),.69*sin(a.y),-cos(a.x)*cos(a.y));
-        float level=sends[j/4][j%4];
-        if(j==1)p=float3(0,-.167,.064);
-        float size=j==1?.29:.052+.055*saturate(level);
-        pos=projector(p)+uv*ZOOM*size*float2(1,j==1?.26:1);
-        color=float4(lerp(mint,ice,j>=10?.93:.06),level<0?0:(.29+level)*lerp(.25,1,SHOW));
-        type=j==1?3:2;
+        float3 p=positionOf(j);
+        float level=sends[j/4][j%4],e=saturate(level);
+        float sel=abs(extra[0].x-j)<.4?1:0;
+        float enabled=extra[0].y>0&&(((uint)extra[0].z & (1u<<j))==0)?1:0;
+        float size=(j>=10?.125:j==1?.21:.157)+.092*e;
+        pos=projector(p)+uv*ZOOM*size;
+        float3 tone=j==1?float3(1,.64,.31):j>=10?float3(.32,.72,1):mint;
+        tone=lerp(tone,j==1?float3(.81,.38,.04):j>=10?float3(.078,.42,.69):float3(.01,.52,.43),PAPER);
+        color=float4(lerp(tone,pearl,.25*sel),level<0?0:(.16+.85*e)*enabled+.29*sel);
+        type=2;
     }else if(id<268){
         uint j=id-60;
         float angle=j*(PI*2/208);
@@ -318,8 +365,11 @@ float4 GleamPS(Shine i):SV_Target {
         float f=.5+u.y*.5;
         b=gauss(u.x*2.13)*sq(1-f)*(.66+.34*gauss(u.x*7));
     }
-    if(i.type==2)b=.42*b+exp2(-r*189)+.36*gauss((sqrt(r)-.137)*46);
+    if(i.type==2){
+        float d=sqrt(r);
+        b=.28*gauss((d-.38)*4)+.41*gauss((d-.54)*53)+.11*gauss((d-.72)*43);
+    }
     if(i.type==4)b=1-u.x*u.x;
     if(i.type==5)b=exp2(-r*4.3);
-    return float4(i.color.rgb,b*i.color.a*(1-.39*PAPER));
+    return float4(i.color.rgb,b*i.color.a*(1-(i.type==2?-.29:.39)*PAPER));
 }

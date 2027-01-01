@@ -1,9 +1,10 @@
-﻿param([string]$Exe="$PSScriptRoot\Xingren-LivePlus-3.1.0-win-x64.exe")
+﻿param([string]$Exe="$PSScriptRoot\Xingren-LivePlus-4.0.0-Preview-win-x64.exe")
 $ErrorActionPreference='Stop'
+$Exe=(Resolve-Path -LiteralPath $Exe).Path
+if ((Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash -ne 'dbb62cc50a42f3365587fe4d53622912ad5097277dc70c32c13647a2a31bd2d2') {throw 'Use the original historical release executable.'}
 Set-Location -LiteralPath $PSScriptRoot
 [void][IO.Directory]::CreateDirectory("$PSScriptRoot\work")
 $resources=@{'effect'='FrontRow3.dll'; 'visuals'='Aurora.dll'; 'EqualizerAPO-x64-1.4.2.exe'='EqualizerAPO-x64-1.4.2.exe';'EqualizerAPO-src-1.4.2.zip'='EqualizerAPO-src-1.4.2.zip'}
-if ((Get-FileHash -LiteralPath $Exe).Hash -ne '4CF61A7FD669B339C1B5CD0467E995C8E6032F36F75106179E3C0921224DC2E0'){throw 'Unexpected release SHA-256'}
 $a=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($Exe))
 foreach($k in $resources.Keys){
     $target=Join-Path "$PSScriptRoot\work" $resources[$k]

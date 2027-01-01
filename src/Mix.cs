@@ -5,6 +5,9 @@ using System.Globalization;
 using System.Threading;
 internal sealed class Mix {
     internal static readonly string[] Banks={"近场","重击","原色","环场","直达","经典"};
+    internal static string Title(int id){
+        return id>=0&&id<Banks.Length?Banks[id]:id==6?"现场+":id==7?"我的二代":"自定";
+    }
     internal static readonly string[] Layouts={"2.0","5.1.2","7.1.4","9.1.6"};
     internal static readonly int[] Masks={0,0x30cf,0xcfcf,65535};
     internal static readonly string[] Names={"C","LFE","FL","FR","WL","WR","SL","SR","BL","BR","TFL","TFR","TML","TMR","TBL","TBR"};
@@ -37,15 +40,37 @@ internal sealed class Mix {
         for(int i=0;i<20;i++)if(!(Get(i)>=Lo[i]&&Get(i)<=Hi[i]))return false;
         return (p[0]==0||p[0]==1)&&(p[14]==0||p[14]==1)&&layout>=0&&layout<=3&&p[7]==(layout==0?0:1)&&mute>=0&&mute<=65535&&gains.All(v=>v>=0&&v<=2);
     }
+    internal static Mix LoadPreset(string path){
+        using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            if(f.Length>8192)throw new InvalidDataException("预设文件大于 8 KB，未载入。");
+            using(var sr=new StreamReader(f)){
+                try{return Decode(sr.ReadToEnd());}
+                catch(FormatException){throw new InvalidDataException("预设包含无法识别的数字，未载入。");}
+                catch(OverflowException){throw new InvalidDataException("预设数字超出范围，未载入。");}
+            }
+        }
+    }
+    internal void Export(string path){
+        if(!Valid())throw new InvalidDataException("当前调音包含无效数值，未覆盖原文件。");
+        string raw=Encode();
+        string tmp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),Guid.NewGuid().ToString("N")+".part");
+        try{
+            using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            using(var writer=new StreamWriter(f,new System.Text.UTF8Encoding(false)))writer.Write(raw);
+            if(LoadPreset(tmp).Encode()!=raw)throw new IOException("预设复读校验未通过。");
+            if(File.Exists(path))File.Replace(tmp,path,null);
+            else File.Move(tmp,path);
+        }finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
     internal string Encode(){
         var m=Copy();
         return "FrontRow3 "+m.layout+" "+m.mute+" "+String.Join(" ",m.p.Concat(m.ai).Concat(m.gains).Select(v=>v.ToString("R",CultureInfo.InvariantCulture)));
     }
     internal static Mix Decode(string raw){
-        var v=raw.Trim().Split(' ');
+        var v=raw.Trim().Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
         if(v.Length!=39||v[0]!="FrontRow3")throw new InvalidDataException("请选择星稔 Live+ 的 .fr3 配置。");
-        Mix m=new Mix{layout=int.Parse(v[1]),mute=int.Parse(v[2])};int n=3;
-        foreach(var a in new[]{m.p,m.ai,m.gains})for(int j=0;j<a.Length;j++)a[j]=float.Parse(v[n++],CultureInfo.InvariantCulture);
+        Mix m=new Mix{layout=int.Parse(v[1],CultureInfo.InvariantCulture),mute=int.Parse(v[2],CultureInfo.InvariantCulture)};int n=3;
+        foreach(var a in new[]{m.p,m.ai,m.gains})for(int j=0;j<a.Length;j++)a[j]=float.Parse(v[n++],NumberStyles.Float,CultureInfo.InvariantCulture);
         m.p[15]=0;
         if(!m.Valid())throw new InvalidDataException("配置数值超出范围，未应用。");return m;
     }
@@ -53,6 +78,7 @@ internal sealed class Mix {
 internal sealed class Reading {
     internal readonly float[] meter=new float[7],v=new float[28],wave=new float[832];
     internal int ack,count,rate,cursor,updates;
+    internal float levelGain;
     internal bool audio;
     internal bool Read(Bus bus){
         var f=bus.page;
@@ -60,7 +86,7 @@ internal sealed class Reading {
         count=f.ReadInt32(84);Thread.MemoryBarrier();
         ack=f.ReadInt32(80);rate=f.ReadInt32(92);audio=f.ReadInt32(124)==1;
         f.ReadArray(96,meter,0,7);f.ReadArray(224,v,0,28);updates=f.ReadInt32(336);cursor=f.ReadInt32(340);
-        f.ReadArray(428,wave,0,832);
+        f.ReadArray(428,wave,0,832);levelGain=f.ReadSingle(3764);if(!(levelGain>=0&&levelGain<4))levelGain=0;
         Thread.MemoryBarrier();
         if(f.ReadInt32(424)!=0||f.ReadInt32(84)!=count||cursor<0||cursor>=208)return false;
         for(int i=0;i<meter.Length;i++)if(!(Math.Abs(meter[i])<10000))meter[i]=0;

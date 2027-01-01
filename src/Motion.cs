@@ -8,7 +8,7 @@ using System.Diagnostics;
 internal sealed partial class Studio {
     readonly Listener listener=new Listener();
     readonly Stopwatch elapsed=Stopwatch.StartNew();
-    const float homeYaw=-.16f,homePitch=.425f;
+    const float homeYaw=0f,homePitch=.425f;
     float pitch=homePitch,targetPitch=homePitch,targetYaw=homeYaw,dist=1,targetDist=1;
     float pitchOrigin,startY,coast,previousX;
     float pageX,hitX,hitY,ripple=1,impact,prevHit,phase=1,tabTravel;
@@ -21,10 +21,10 @@ internal sealed partial class Studio {
         return Color.FromArgb((int)(((a>>16)&255)*(1-t)+((b>>16)&255)*t),(int)(((a>>8)&255)*(1-t)+((b>>8)&255)*t),(int)((a&255)*(1-t)+(b&255)*t));
     }
     void Palette(float t){
-        Bg=Blend(Gray(13),Gray(255),t);Panel=Blend(Gray(23),Gray(247),t);
-        Block=Blend(Gray(33),Gray(233),t);Edge=Blend(Gray(48),Gray(215),t);
+        Bg=Blend(0x141415,0xffffff,t);Panel=Blend(0x1e1e20,0xf6f6f7,t);
+        Block=Blend(0x333336,0xe9e9eb,t);Edge=Blend(0x38383b,0xdfdfe2,t);
         White=Blend(Gray(255),Gray(13),t);Sub=Blend(Gray(180),Gray(78),t);
-        Faint=Blend(Gray(158),Gray(99),t);Green=Blend(0x10a37f,0x007958,t);
+        Faint=Blend(Gray(163),Gray(101),t);Green=Blend(0x5ee4bf,0x00755b,t);
         Grey=Blend(Gray(93),Gray(166),t);
         BackColor=Bg;ForeColor=White;UpdateCaption();
     }
@@ -47,7 +47,7 @@ internal sealed partial class Studio {
         if(!motion||t>=1||ClientSize!=oldLook.Size){ClearReveal();return;}
         float progress=1-(1-t)*(1-t)*(1-t);
         var st=g.Save();g.ResetTransform();
-        float cx=dx+526*zoom,cy=34*zoom;
+        float cx=dx+38*zoom,cy=dy+735*zoom;
         float radius=16+progress*(float)Math.Sqrt(Math.Pow(Math.Max(cx,ClientSize.Width-cx),2)+Math.Pow(ClientSize.Height-cy,2));
         using(var p=new GraphicsPath()){
             p.AddEllipse(cx-radius,cy-radius,2*radius,2*radius);
@@ -67,25 +67,7 @@ internal sealed partial class Studio {
         if(!test)Safe(Appearance.Save);
         // Keep each glyph in the original or the new palette throughout the wipe.
         ++revision;Palette(Appearance.Light?1:0);
-        Trigger(526,34);
-    }
-    void ThemeKey(){
-        float x=526,y=34;
-        if(Over(x-19,y-17,38,34))Round(x,y,17,Block);
-        if(!Appearance.Light){
-            Ring(x,y,5,5,White,1.5f);
-            for(int k=0;k<8;k++){
-                float a=(float)Math.Cos(k*Math.PI/4),b=(float)Math.Sin(k*Math.PI/4);
-                Stroke(x+8*a,y+8*b,x+10*a,y+10*b,White,1.35f);
-            }
-        }else{
-            using(var p=new GraphicsPath()){
-                p.AddArc(x-8,y-9,17,17,-10,262);
-                p.AddArc(x-3,y-13,14,14,169,-113);
-                p.CloseFigure();using(var pen=new Pen(White,1.6f))g.DrawPath(pen,p);
-            }
-        }
-        Zone(506,16,40,36,Theme,-1,Appearance.Light?"切换到黑色模式":"切换到白色模式");
+        Trigger(38,735);
     }
     void View(bool above){
         targetPitch=above?1.535f:homePitch;top=above;
@@ -99,6 +81,18 @@ internal sealed partial class Studio {
     static bool To(ref float x,float to,float speed,float eps=.001f){
         if(x==to)return false;
         x+=(to-x)*speed;if(Math.Abs(to-x)<eps)x=to;
+        return true;
+    }
+    float navSpeed,patchSpeed,slotSpeed,matchSpeed;
+    bool Glide(ref float pos,ref float speed,float goal,float dt){
+        if(pos==goal&&speed==0)return false;
+        if(!motion){pos=goal;speed=0;return true;}
+        // Analytic damped spring. Preserve velocity when the user reverses direction.
+        float dist=pos-goal,decay=(float)Math.Exp(-24*dt);
+        float c=(float)Math.Cos(19*dt),s=(float)Math.Sin(19*dt);
+        pos=goal+decay*(dist*c+(speed+24*dist)*s/19);
+        speed=decay*(speed*c-(24*speed+937*dist)*s/19);
+        if(Math.Abs(pos-goal)<.001f&&Math.Abs(speed)<.03f){pos=goal;speed=0;}
         return true;
     }
     void Animate(){
@@ -117,7 +111,12 @@ internal sealed partial class Studio {
         moving|=To(ref yaw,targetYaw,fast);
         moving|=To(ref pitch,targetPitch,slow);
         moving|=To(ref dist,targetDist,slow);
-        moving|=To(ref expansion,immersive?1:0,slow);
+        moving|=To(ref expansion,immersive?1:0,slow,.003f);
+        moving|=Glide(ref focusNav,ref navSpeed,immersive?0:tab+1,dt);
+        moving|=Glide(ref blendMatch,ref matchSpeed,match?1:0,dt);
+        moving|=Glide(ref blendSlot,ref slotSpeed,slot,dt);
+        if(bank>=0)moving|=Glide(ref focusPatch,ref patchSpeed,bank,dt);
+        if(moving)revision++;
         if(sweep<1){sweep=motion?Math.Min(1,sweep+dt*1.42f):1;moving=true;}
         if(focusSeat>=0&&motion)Invalidate();
         moving|=To(ref pageX,tab,fast);

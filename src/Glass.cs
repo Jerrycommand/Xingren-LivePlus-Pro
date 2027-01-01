@@ -157,9 +157,9 @@ internal sealed partial class Studio {
 
     bool immersive,inSpace;
     float expansion;
-    float enlarge{get{return 1+.47f*expansion;}}
-    float SpaceX(float x){return 345+(x-345)*enlarge+223*expansion;}
-    float SpaceY(float y){return 349+(y-349)*enlarge+54*expansion;}
+    float enlarge{get{return .832f+.346f*expansion;}}
+    float SpaceX(float x){return stageMidX+(x-345)*enlarge;}
+    float SpaceY(float y){return stageMidY+(y-PlaneY)*enlarge;}
     float shiftX{get{return inSpace?(px-SpaceX(0))/enlarge:px;}}
     float shiftY{get{return inSpace?(py-SpaceY(0))/enlarge:py;}}
     float sweep=1;
@@ -169,8 +169,8 @@ internal sealed partial class Studio {
         bool light=Appearance.Light;
         var frame=Rect(x,y,w,h,radius);
         using(frame){
-            var c1=light?C(0xffffff):C(0x46484c);
-            var c2=light?C(0xe3e6e9):C(0x232426);
+            var c1=light?C(0xffffff):C(0x4e5157);
+            var c2=light?C(0xe3e6e9):C(0x25272b);
             float alpha=hot?1:active?.85f:.59f;
             using(var b=new LinearGradientBrush(new RectangleF(x,y,w,h+1),A(c1,(int)(245*alpha)),A(c2,(int)(242*alpha)),90)){
                 b.Blend=new Blend{Factors=new float[]{.12f,.93f,1,.87f,.45f},Positions=new float[]{0,.45f,.7f,.91f,1}};
@@ -183,12 +183,30 @@ internal sealed partial class Studio {
             }
             if(hot||active){
                 var st=g.Save();g.SetClip(frame,CombineMode.Intersect);
-                Pool(x+w*Clamp((px-x)/w,.16f,.84f),y-.8f,w*.46f,5,A(Color.White,hot?125:72));
+                Pool(x+w*Clamp((shiftX-x)/w,.16f,.84f),y-.8f,w*.46f,5,A(Color.White,hot?125:72));
                 Pool(x+w*.8f,y+h,w*.27f,3,A(Color.White,light?52:72));
                 Pool(x+w*.16f,y+h,w*.15f,2,A(Color.White,57));
                 g.Restore(st);
             }
         }
+    }
+    // The cap catches a narrow moving highlight, with no RGB offset.
+    void CrystalCap(float x,float y,float r,float heat,bool down){
+        float rx=r*(1+.12f*heat),ry=r*(1+.06f*heat);
+        var color=down?Green:White;
+        float shift=Clamp((px-x)/52,-1,1);
+        if(heat>.015f)Pool(x,y,rx*2.2f,ry*2.2f,A(Green,(int)(68*heat)));
+        Round(x,y+1.25f,r+.85f,A(Color.Black,63));
+        using(var path=new GraphicsPath()){
+            path.AddEllipse(x-rx,y-ry,2*rx,2*ry);
+            using(var fill=new PathGradientBrush(path)){
+                fill.CenterPoint=new PointF(x+rx*shift*.56f,y-ry*.56f);
+                fill.CenterColor=Blend(color.ToArgb(),Color.White.ToArgb(),down?.63f:Appearance.Light?.38f:1);
+                fill.SurroundColors=new[]{A(color,218)};g.FillPath(fill,path);
+            }
+            using(var p=new Pen(A(color,234),1.1f))g.DrawPath(p,path);
+        }
+        Stroke(x-rx*.3f+shift*rx*.28f,y-ry*.62f,x+rx*.3f+shift*rx*.28f,y-ry*.62f,A(Color.White,160),.88f);
     }
     void Pod(float x,float y,float level,bool high,bool on,bool selectedNode,bool baseOnly=false){
         float r=5+(on?level*2.5f:0)+(selectedNode?1:0);
@@ -225,68 +243,5 @@ internal sealed partial class Studio {
             Round(node.X-q*x,node.Y-q*y,1.6f,A(White,(int)(amount*170*(1-q))));
         }
     }
-    void Soundfield(){
-        bool accelerated=RenderPanel();
-        if(!accelerated)OpticalScene();
-        // The outer ticks use the measured output history, not a generated animation.
-        if(!accelerated&&Running){
-            using(var p=new Pen(A(Green,151),1.32f)){
-                for(int j=0;j<104;j++){
-                    int k=(now.cursor+j*2)%208*4;
-                    float v=Clamp(Math.Max(now.wave[k+1]-now.wave[k],now.wave[k+3]-now.wave[k+2]),0,1.55f);
-                    if(v<.02f)continue;
-                    float d;double ang=360*j/104.0;
-                    PointF a=Project(ang,0,1.1,out d),b=Project(ang,0,1.1+.072*v,out d);
-                    g.DrawLine(p,a,b);
-                }
-            }
-        }
-        if(phase<1&&motion){
-            Arc3(0,0,360,0,.21f+.89f*(float)Math.Sqrt(phase),A(Green,(int)(162*(1-phase)*impact)),1.5f);
-            Arc3(0,0,360,0,.19f+.75f*(float)Math.Sqrt(phase),A(White,(int)(73*(1-phase)*impact)),.9f);
-        }
-        if(sweep<1&&motion){
-            Arc3(-160+360*sweep,0,67,0,1.03f,A(White,(int)(180*Math.Sin(sweep*Math.PI))),1.9f);
-            Arc3(165-360*sweep,40,-55,0,1,A(Green,(int)(168*Math.Sin(sweep*Math.PI))),1.45f);
-        }
-        float a0=motion?Clamp((shiftX-345)*.0035f,-1,1):0;
-        float y0=motion?Clamp((shiftY-PlaneY)*.005f,-1,1):0;
-        if(shiftX>22&&shiftX<665&&shiftY>175&&shiftY<519){
-            var pos=Place(-42+a0*58-yaw*180/Math.PI,48-y0*25);
-            Pool(pos.X,pos.Y,38,11,A(Color.White,Appearance.Light?99:28));
-        }
-        if(!accelerated)StageLights();
-        Seats(PlaneY);
-        Direction();
-    }
-    void Stage(){
-        var state=g.Save();
-        if(expansion>.001f)Box(24,133,1088,557,12,A(Bg,(int)(255*Sat(expansion*2.7f))));
-
-        g.TranslateTransform(SpaceX(0),SpaceY(0));g.ScaleTransform(enlarge,enlarge);
-        inSpace=true;
-        Zone(31,191,624,325,null,Orbit,"拖动旋转和俯仰，滚轮缩放，双击复位。空格切换沉浸视图。");
-        focusSeat=-1;
-        Soundfield();
-        inSpace=false;
-        g.Restore(state);
-        T("空间声场",45,148,115,34,17,White,0,true);
-        T(Math.Round(pitch*180/Math.PI)+"°",137,149,50,33,13,Faint,0,false,true);
-        Btn("全屏",186,150,64,30,OpenCinema,false,false,"全屏声场   ·   F11    自动运镜，Esc 返回");
-        Btn(immersive?"收起":"沉浸",254,150,78,30,delegate{immersive=!immersive;sweep=0;},immersive,false,"空格切换沉浸视图 · 点击声位返回编辑");
-        float move=446*expansion;
-        for(int i=0;i<4;i++){
-            int k=i;
-            Btn(Mix.Layouts[i],361+move+72*i,150,66,30,delegate{mix.Select(k);bank=Bank();sweep=0;Send();},mix.layout==i,false,
-                i==0?"立体声直达 · 关闭全部空间发送":"启用 "+Mix.Layouts[i]+" 虚拟声位 · 输出始终为双声道",12);
-        }
-        float line=517+129*expansion;
-        Round(51,line+15,3,White);T("水平层",62,line,60,30,12,Sub);
-        Ring(138,line+15,3,3,White);T("高度层",149,line,60,30,12,Sub);
-        T("LFE  低频",217,line,68,30,12,Sub);
-        T(mix.layout==0?"仅直达声":mix.solo!=0?"独听中  ·  Esc 退出":immersive?"拖动旋转   /   滚轮缩放   /   点击声位编辑":"拖动旋转  /  点击声位",
-            284,line,187+move,30,12,Faint,2);
-        Btn(top?"立体":"俯视",487+move,line,74,29,delegate{View(!top);},top);
-        Btn("正前方",568+move,line,77,29,delegate{View(false);});
-    }
 }
+

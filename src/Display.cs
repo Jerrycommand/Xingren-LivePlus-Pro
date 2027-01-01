@@ -80,6 +80,7 @@ internal sealed partial class Studio {
     float Number(int i){return numbers[i];}
     float Peak(int i){return numbers[i+28];}
     int TraceAt(int k){return ((traceCursor+k)%208)*4;}
+    readonly float[] monitorDrive=new float[16],slowDrive=new float[16];
     float ChannelEnergy(int i){
         return mix.p[0]>0&&mix.Active(i)&&((mix.solo!=0)?(mix.solo&(1<<i))!=0:(mix.mute&(1<<i))==0)?energy[i]:0;
     }
@@ -104,7 +105,7 @@ internal sealed partial class Studio {
     void ResetDisplay(){
         lastPeak=-10000;displayOn=false;sourceCursor=-1;traceCount=0;traceCursor=0;
         displayVol=displayKick=leftVol=rightVol=0;
-        foreach(float[] a in new[]{trace,cycle,energy,numbers,average})Array.Clear(a,0,a.Length);
+        foreach(float[] a in new[]{trace,cycle,energy,monitorDrive,slowDrive,numbers,average})Array.Clear(a,0,a.Length);
     }
     void UpdateDisplay(long ms,float dt){
         bool input=HasInput&&unchecked(Environment.TickCount-stamp)<85;
@@ -121,6 +122,10 @@ internal sealed partial class Studio {
         for(int i=0;i<16;i++){
             energyGoal[i]=!input?0:Clamp(1+Db(now.v[i+6])/70,0,1);
             To(ref energy[i],energyGoal[i],energyGoal[i]>energy[i]?rise:fall);
+            float fast=energyGoal[i];
+            To(ref slowDrive[i],fast,1-(float)Math.Exp(-dt*3.1));
+            float goal=Sat(.69f*fast+3.8f*Math.Max(0,fast-slowDrive[i]));
+            To(ref monitorDrive[i],goal,1-(float)Math.Exp(-dt*(goal>monitorDrive[i]?74:9.5)));
         }
         float smooth=(float)(1-Math.Exp(-dt*13));
         for(int i=0;i<35;i++){
@@ -146,7 +151,8 @@ internal sealed partial class Studio {
     }
     void Scrub(int key,float v){
         v=Clamp(v,Low(key),High(key));
-        if(key==Channel)mix.gains[selected]=(float)Math.Pow(10,v/20);
+        if(key==Headroom)levelTrim=v;
+        else if(key==Channel)mix.gains[selected]=(float)Math.Pow(10,v/20);
         else mix.Put(key,v);
         dirtyParam=true;clock.Interval=16;
     }

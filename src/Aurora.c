@@ -174,7 +174,14 @@ API HRESULT ArenaDraw(Arena *a,UINT w,UINT h,float *values,HWND window,void *pix
     CTX(Draw,3,0);
     CTX(OMSetBlendState,a->add,NULL,~0u);
     CTX(VSSetShader,a->lights,NULL,0);CTX(PSSetShader,a->glow,NULL,0);
-    CTX(Draw,6*(22+22+16+208+1500),0);
+    if(values[6]>.5f){
+        // On paper, adding light to white would erase every speaker pulse.
+        CTX(Draw,6*44,0);
+        CTX(OMSetBlendState,a->over,NULL,~0u);
+        CTX(Draw,6*16,6*44);
+        CTX(OMSetBlendState,a->add,NULL,~0u);
+        CTX(Draw,6*(208+1500),6*60);
+    }else CTX(Draw,6*(22+22+16+208+1500),0);
     CTX(OMSetRenderTargets,0,NULL,NULL);
     ID3D11Texture2D *src=a->color;
     if(a->samples>1){

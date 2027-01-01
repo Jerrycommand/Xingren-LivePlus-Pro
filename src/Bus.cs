@@ -25,7 +25,7 @@ internal sealed class Bus:IDisposable {
             if(file.Length!=4096)throw new IOException("控制文件长度有误");
             map=MemoryMappedFile.CreateFromFile(file,null,4096,MemoryMappedFileAccess.ReadWrite,HandleInheritability.None,true);
             page=map.CreateViewAccessor(0,4096);
-            if(create){page.Write(0,Magic);Send(Modes[0],false);page.Flush();}
+            if(create){page.Write(0,Magic);Send(Modes[0],true);page.Flush();}
             if(page.ReadInt32(0)!=Magic)throw new IOException("控制文件版本不匹配");
         }catch{Dispose();throw;}
     }
@@ -43,11 +43,13 @@ internal sealed class Bus:IDisposable {
         return p;
     }
     internal int Send(float[] p,bool match){return Send(new Mix{p=p},match);}
-    internal int Send(Mix mix,bool match){
+    internal int Send(Mix mix,bool match,float offset=0){
         float[] p=mix.p;
         int g=unchecked((page.ReadInt32(4)&~1)+2);if(g==0)g=2;
         page.Write(4,g-1);Thread.MemoryBarrier();page.WriteArray(8,p,0,16);
-        page.Write(72,match?(float)Math.Min(1,Math.Pow(10,(p[13]+1.3)/20)):1f);
+        page.Write(72,1f);
+        page.Write(3756,match?0:1);
+        page.Write(3760,offset>=-12&&offset<=0?offset:0f);
         page.Write(76,mix.until);
         page.Write(128,Mix.Masks[mix.layout]);page.Write(132,mix.mute);page.Write(136,mix.solo);page.Write(140,3);
         page.WriteArray(144,mix.ai,0,4);page.WriteArray(160,mix.gains,0,16);

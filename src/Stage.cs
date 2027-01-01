@@ -11,8 +11,8 @@ internal sealed partial class Studio {
         return new PointF(345+(float)u*k,PlaneY-(float)rise*k);
     }
     PointF StageLabel(){
-        PointF a=World(0,.24,-.71);
-        a.Y=Clamp(a.Y-15,205,494);
+        PointF a=MonitorAt(0);
+        a.Y=Clamp(a.Y-51,PlaneY-191,PlaneY+112);
         return a;
     }
     PointF key,stage,person;
@@ -23,7 +23,7 @@ internal sealed partial class Studio {
         stageH=Radius*(.21f+.16f*(float)Math.Abs(Math.Sin(yaw)))+14;
     }
     bool Reserved(float x,float y){
-        return Math.Abs(x-key.X)<86&&Math.Abs(y-key.Y)<31||
+        return Math.Abs(x-key.X)<79&&Math.Abs(y-key.Y)<29||
             Math.Abs(x-stage.X)<stageW&&Math.Abs(y-stage.Y)<stageH||
             Math.Abs(x-person.X)<.10*Radius+30&&Math.Abs(y-person.Y)<(.20f-.07f*AngleProgress)*Radius+16;
     }

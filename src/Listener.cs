@@ -197,14 +197,55 @@ internal sealed class Listener:IDisposable {
         MainStage();Person();
         screen=new Pixel[verts.Count];vertices=verts.ToArray();indices=faces.ToArray();verts.Clear();faces.Clear();
     }
+    // One speaker mesh in its own frame. The vertex shader places sixteen copies,
+    // points each at the listener and moves the diaphragms independently.
+    void BuildMonitor(int channel){
+        int id=100+8*channel;
+        // Elliptical rounded-rectangle cross sections, a rolled metal perimeter,
+        // a polymer fascia on both ends, a light belt and an inset waveguide.
+        Func<double,double> soft=delegate(double x){return Math.Sign(x)*Math.Pow(Math.Abs(x),.47);};
+        Action<double,double,double,double,int> surround=delegate(double z0,double z1,double r0,double r1,int part){
+            Surface(28,1,id+part,delegate(double u,double t){
+                double r=r0+(r1-r0)*t,a=u*twice;
+                return P(.045*r*soft(Math.Cos(a)),.067*r*soft(Math.Sin(a)),z0+(z1-z0)*t);
+            });
+        };
+        surround(-.038,-.034,.92,1,1);
+        surround(-.034,.018,1,1,0);
+        surround(.018,.021,1.003,1.003,2);
+        surround(.021,.031,1,1,0);
+        surround(.031,.037,1,.91,1);
+        for(int side=-1;side<=1;side+=2){
+            double sign=side,z=side>0?.037:-.038;
+            surround(z,z,.915,.0001,3);
+            Action<double,double,double,double,double,int> cone=delegate(double cy,double r0,double r1,double d0,double d1,int part){
+                Surface(24,1,id+part,delegate(double u,double t){
+                    double r=r0+(r1-r0)*t;
+                    return P(r*Math.Cos(u*twice),cy+r*Math.Sin(u*twice),z+sign*(d0+(d1-d0)*t));
+                });
+            };
+            cone(-.016,.034,.0315,.0003,.003,1);
+            cone(-.016,.0315,.027,.003,.0036,2);
+            cone(-.016,.027,.023,.0036,.008,0);
+            cone(-.016,.023,.011,.008,.001,4);
+            cone(-.016,.011,.0001,.001,.007,5);
+            cone(.032,.0135,.01,.0003,.003,1);
+            cone(.032,.01,.0001,.003,.008,6);
+        }
+    }
     internal void Mesh(out float[] data,out int[] tris){
-        data=new float[vertices.Length*7];tris=indices;
-        for(int i=0;i<vertices.Length;i++){
-            Vertex v=vertices[i];int k=i*7;
+        // Software fallback keeps its cached stage and draws its own projected monitors.
+        for(int c=0;c<16;c++)BuildMonitor(c);
+        data=new float[(vertices.Length+verts.Count)*7];tris=new int[indices.Length+faces.Count];
+        Array.Copy(indices,tris,indices.Length);
+        for(int j=0;j<faces.Count;j++)tris[indices.Length+j]=vertices.Length+faces[j];
+        for(int i=0;i<data.Length/7;i++){
+            Vertex v=i<vertices.Length?vertices[i]:verts[i-vertices.Length];int k=i*7;
             data[k]=(float)v.pt.x;data[k+1]=(float)v.pt.y;data[k+2]=(float)v.pt.z;
             data[k+3]=(float)v.n.x;data[k+4]=(float)v.n.y;data[k+5]=(float)v.n.z;
             data[k+6]=v.material;
         }
+        verts.Clear();faces.Clear();
     }
     static double Shade(V n,int type,V pos){
         double f=n.z<0?-1:1;

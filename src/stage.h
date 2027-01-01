@@ -34,6 +34,7 @@ static inline float step(BQ *b,double x){
     b->s1=b->b1*x-b->a1*y+b->s2;b->s2=b->b2*x-b->a2*y;return (float)y;
 }
 #include "sense.h"
+#include "Level.h"
 #include "infer.h"
 typedef struct {
     BQ dc,kick,chest,presence,edge,highpass,lp,air;
@@ -46,6 +47,7 @@ typedef struct {
     BQ detect,down,up;
     Bands b[2];
     Brain brain;
+    EqualLevel level;
     Scene scene;
     int historyFrames,histIndex;
     float history[208][4],summary[4],balanceL,balanceR;
@@ -57,7 +59,7 @@ static void init(Dsp *d,int fs){
     memset(d,0,sizeof *d);
     if(fs<32000||fs>192000)return;
     d->fs=fs;d->lim=1;d->levelFilter=coeff(fs,120);
-    startBrain(&d->brain,fs);
+    startBrain(&d->brain,fs);levelInit(&d->level,fs);
     for(int c=0;c<2;c++){
         Bands *b=&d->b[c];
         b->dc=eq(fs,c?44:16,.707,0,1);
@@ -97,12 +99,25 @@ static inline float dot(const float *x,const float *h,int n){
     a=_mm_add_ps(a,_mm_movehl_ps(a,a));return _mm_cvtss_f32(_mm_add_ss(a,_mm_shuffle_ps(a,a,1)));
 }
 static void target(Dsp *d,const float *p){
+    float previous[COUNT];
+    if(d->ready)memcpy(previous,d->goal,sizeof previous);
     for(int j=0;j<COUNT;j++){
         float v=p[j];d->goal[j]=isfinite(v)?clip(v,lowLimit[j],highLimit[j]):standard[j];
     }
     /* Signed controls interpolate between stable filter outputs. */
     for(int j=BODY;j<=VOICE;j++)d->goal[j]=powf(10,d->goal[j]*.05f)-1;
     d->goal[TRIM]=powf(10,d->goal[TRIM]*.05f);
+    // A preset switch invalidates the previous dry/wet energy ratio. Hold the
+    // last gain across the 4 ms parameter ramp and relearn it from new audio.
+    if(d->ready){
+        int count=0;
+        for(int j=PUNCH;j<=FOCUS;j++)if(fabsf(previous[j]-d->goal[j])>.002f)count++;
+        if(count>=3){
+            EqualLevel *v=&d->level;
+            v->dry*=.006;v->wet*=.006;v->desired=v->gain;
+            v->left=v->hop;v->settle=18*v->hop;
+        }
+    }
     if(!d->ready){
         memcpy(d->v,d->goal,sizeof d->v);d->wet=d->v[ON];
         d->solo[(int)d->v[SOLO]]=1;d->ready=1;
@@ -191,14 +206,19 @@ static void process(Dsp *d,float *il,float *ir,float *ol,float *orr,int n,Meter 
             sc->rms[1]+=lfe*lfe;mm+=lfe;
         }
         float balance=br->from[3];
-        float a=(mm+ss)*p[TRIM]*(1-fmaxf(0,balance)),b=(mm-ss)*p[TRIM]*(1+fminf(0,balance));
+        float gain=normalizeStereo(&d->level,l,r,mm+ss,mm-ss,p[TRIM],sc->listen>.002f||sc->solo||d->goal[SOLO]>.5f,d->kr);
+        gain+=(p[TRIM]-gain)*sc->listen;
+        float a=(mm+ss)*gain*(1-fmaxf(0,balance)),b=(mm-ss)*gain*(1+fminf(0,balance));
         float peak=fmaxf(fabsf(a),fabsf(b));
-        d->lim+=d->kl*(1-d->lim);
-        if(peak*d->lim>.81f)d->lim=.81f/peak;
+        d->level.peakHold+=d->kl*(1-d->level.peakHold);
+        if(peak*d->level.peakHold>.81f)d->level.peakHold=.81f/peak;
+        d->lim=levelProtect(&d->level,peak,d->level.peakHold);
         float q=d->wet;
         d->dry+=clip(d->dryTarget-d->dry,-span,span);
         float dl=d->dry*l,dr=d->dry*r;
-        float left=q==0?dl:dl+q*(d->lim*a-dl),right=q==0?dr:dr+q*(d->lim*b-dr);
+        a*=d->lim;b*=d->lim;
+        d->lim*=intersample(&d->level,&a,&b);
+        float left=q==0?dl:dl+q*(a-dl),right=q==0?dr:dr+q*(b-dr);
         ol[i]=left;orr[i]=right;
         d->leftEnergy+=d->levelFilter*(left*left-d->leftEnergy);
         d->rightEnergy+=d->levelFilter*(right*right-d->rightEnergy);

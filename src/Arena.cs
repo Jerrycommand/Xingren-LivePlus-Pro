@@ -94,41 +94,34 @@ internal sealed partial class Studio {
     void FrameValues(float x,float y,float size,double pan,double tilt,bool cinema){
         var f=arena.frame;
         f[2]=x;f[3]=y;f[4]=size;f[5]=(float)(sceneTime%65536);
-        f[6]=Appearance.Light?1:0;f[7]=cinema?1:0;
+        f[6]=Appearance.Light?1:0;f[7]=1;
         f[8]=(float)Math.Cos(pan);f[9]=(float)Math.Sin(pan);f[10]=(float)Math.Cos(tilt);f[11]=(float)Math.Sin(tilt);
         f[12]=leftVol;f[13]=rightVol;f[14]=displayKick;f[15]=displayVol;
-        for(int i=0;i<16;i++)f[16+i]=mix.Active(i)&&mix.p[0]>0?ChannelEnergy(i):-1;
+        int quiet=mix.solo!=0?(65535&~mix.solo):mix.mute;
+        for(int i=0;i<16;i++)f[16+i]=!mix.Active(i)?-1:!motion||mix.p[0]<=0||(quiet&(1<<i))!=0?0:monitorDrive[i];
+        f[244]=cinema?-1:focusSeat>=0?focusSeat:page==3?selected:-1;
+        f[245]=mix.p[0];f[246]=quiet;
         Array.Copy(cycle,0,f,32,208);
         f[240]=motion?1:0;f[241]=HasInput?1:0;f[242]=phase;f[243]=impact;
     }
-    bool RenderPanel(){
+    bool RenderScene(RectangleF bounds){
         if(!TryArena())return false;
         try{
-            var s=g.Save();
+            var state=g.Save();
             try{
-                var a=new[]{new PointF(glassX,glassY)};
-                using(var trans=g.Transform)trans.TransformPoints(a);
-                float k=zoom*enlarge;
-                int w=Math.Max(1,(int)Math.Round(glassW*k)),h=Math.Max(1,(int)Math.Round(glassH*k));
-                // Keep sizes constant during the 300 ms expand gesture to avoid
-                // reallocating a full set of render targets every frame.
+                int w=(int)Math.Round(bounds.Width*zoom),h=(int)Math.Round(bounds.Height*zoom);
                 bool tween=expansion>0&&expansion<1;
-                float scale=tween?zoom*1.47f:k;
-                int rw=tween?(int)Math.Round(glassW*scale):w;
-                int rh=tween?(int)Math.Round(glassH*scale):h;
-                FrameValues((345-glassX)*scale,(PlaneY-glassY)*scale,Radius*scale,yaw,pitch,false);
-                var img=arena.DrawTo(rw,rh,IntPtr.Zero);
+                int rw=tween?(int)Math.Round(966*zoom):w,rh=tween?(int)Math.Round(448*zoom):h;
+                float x=stageMidX-bounds.X,y=stageMidY-bounds.Y;
+                FrameValues(x*zoom+(rw-w)*.5f,y*zoom+(rh-h)*.5f,Radius*enlarge*zoom,yaw,pitch,false);
+                Bitmap image=arena.DrawTo(rw,rh,IntPtr.Zero);
                 g.ResetTransform();
+                int ox=(int)Math.Round(dx+bounds.X*zoom),oy=(int)Math.Round(dy+bounds.Y*zoom);
                 g.CompositingMode=CompositingMode.SourceCopy;
-                int x=(int)Math.Round(a[0].X),y=(int)Math.Round(a[0].Y);
-                if(rw==w&&rh==h)g.DrawImageUnscaled(img,x,y);
-                else{
-                    g.PixelOffsetMode=PixelOffsetMode.Half;
-                    g.InterpolationMode=InterpolationMode.Bilinear;
-                    g.DrawImage(img,new Rectangle(x,y,w,h));
-                }
-            }finally{g.Restore(s);}
+                g.DrawImageUnscaled(image,ox-(rw-w)/2,oy-(rh-h)/2);
+            }finally{g.Restore(state);}
             return true;
         }catch(Exception ex){Fallback(ex);return false;}
     }
 }
+

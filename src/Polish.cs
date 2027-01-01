@@ -31,18 +31,16 @@ internal sealed class CrystalButton:Button {
         float w=Width-2*pad,h=Height-2*pad;
         if(w<1||h<1)return;
         bool active=BackColor==Window.Accent,light=Appearance.Light;
-        int high=active?(light?46:255):(light?248:51);
-        int low=active?(light?14:222):(light?224:26);
-        float curve=Math.Min(h*.30f,16);
-        using(var path=Brand.Round(pad,pad,w,h,curve)){
-            using(var fill=new LinearGradientBrush(new RectangleF(0,0,Width,Height),
-              Color.FromArgb(high,high,high),Color.FromArgb(low,low,low),90))g.FillPath(fill,path);
-            using(var pen=new Pen(Color.FromArgb((int)(48+over*78),Window.Paper),1))g.DrawPath(pen,path);
+        int shade=active?(light?14:250):(light?243:39);
+        int v=(int)(shade+(light==active?1:-1)*(11*over+9*down));
+        using(var path=Brand.Round(pad,pad,w,h,active?h*.5f:h*.36f)){
+            using(var fill=new SolidBrush(Color.FromArgb(v,v,v)))g.FillPath(fill,path);
+            using(var pen=new Pen(Color.FromArgb((int)(17+over*26),Window.Paper),1))g.DrawPath(pen,path);
             var old=g.Save();g.SetClip(path);
             if(over>.02f){
                 using(var ellipse=new GraphicsPath()){
                     ellipse.AddEllipse(spot-Width*.6f,-.82f*Height,Width*1.2f,Height*1.5f);
-                    using(var b=new PathGradientBrush(ellipse){CenterColor=Color.FromArgb((int)(66*over),Color.White),SurroundColors=new[]{Color.Transparent}})
+                    using(var b=new PathGradientBrush(ellipse){CenterColor=Color.FromArgb((int)(21*over),Color.White),SurroundColors=new[]{Color.Transparent}})
                         g.FillPath(b,ellipse);
                 }
             }

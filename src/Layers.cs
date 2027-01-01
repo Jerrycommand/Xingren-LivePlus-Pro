@@ -41,29 +41,6 @@ internal sealed partial class Studio {
         g.DrawImageUnscaled(layer.image,(int)Math.Round(at[0].X),(int)Math.Round(at[0].Y));
         g.Restore(old);
     }
-    void TopRow(){
-        long id=(bank+1)*128L+slot*64+(Preview?32:0)+(HasInput?16:0)+(connected?8:0)+(Appearance.Light?4:0)+(mix.p[0]>0?2:0)+(old?1:0);
-        id^=(long)device.GetHashCode()<<16;
-        Cached(headLayer,new Rectangle(20,4,1095,121),Header,id,py<130&&px>=0);
-    }
-    // During a drag, composite the stable inspector with just the live row.
-    // The row registers its own hit zone last, outside the cached layer.
-    int missingRow=-1;
-    Action drawRow;
-    void Dashboard(){
-        bool scrub=tab==0&&drag!=null&&drag.key>=0&&drag.key<16&&tabTravel==0&&pageX==0;
-        long id=revision*128L+tab*32+selected*2+(Appearance.Light?1:0);
-        if(scrub){
-            missingRow=drag.key;
-            id=unchecked(-500L-missingRow*4L-(Appearance.Light?1:0));
-            for(int j=1;j<14;j++)if(j!=missingRow)id=unchecked(id*31+mix.Get(j).GetHashCode());
-        }
-        try{
-            Cached(dockLayer,new Rectangle(678,130,438,564),Inspector,id,
-                tab!=0||(!scrub&&Over(678,130,438,63)));
-        }finally{missingRow=-1;}
-        if(scrub&&drawRow!=null)drawRow();
-    }
     // Lettering, capsule and glass bead are invariant to the camera angle.
     // Keep their raster at native panel DPI, and composite only a live meter.
     readonly Bitmap[] seatAtlas=new Bitmap[32];
@@ -107,19 +84,6 @@ internal sealed partial class Studio {
                 g.DrawArc(pen,x0+7.55f*s,y0+7.55f*s,18.9f*s,18.9f*s,100,Math.Min(351,level*351+11));
         }
         g.Restore(old);
-    }
-    void Knob(float x,int y,bool lit,float heat){
-        float r=6.5f+2*heat;
-        Round(x,y,r+1.6f,Panel);
-        if(lit)Pool(x,y,23,13,A(Green,71));
-        using(var b=new LinearGradientBrush(new RectangleF(x-r,y-r,r*2,r*2+1),
-            Appearance.Light?Color.FromArgb(105,107,109):Color.White,
-            Appearance.Light?Color.FromArgb(12,12,12):Color.FromArgb(167,174,179),90)){
-            g.FillEllipse(b,x-r,y-r,2*r,2*r);
-        }
-        Ring(x,y,r,r,A(White,135),.75f);
-        Stroke(x-r*.37f,y-r*.62f,x+r*.35f,y-r*.62f,A(Color.White,171),.8f);
-        if(lit)Round(x,y,2.2f,Green);
     }
     readonly float[] sliderHeat=new float[21];
     void AnimateSliders(float speed){
