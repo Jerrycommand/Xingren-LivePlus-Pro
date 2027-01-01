@@ -3,21 +3,48 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-internal class Window : Form
+internal class Window : Frame
 {
-    internal static Color Ink=Color.FromArgb(21,24,30), PanelInk=Color.FromArgb(32,36,44),
-        Sub=Color.FromArgb(175,186,202), Paper=Color.FromArgb(240,244,247),
-        Accent=Color.FromArgb(196,240,128), Cool=Color.FromArgb(136,216,237),
-        Dim=Color.FromArgb(54,62,74), Warm=Color.FromArgb(255,181,140);
+    internal static Color Ink=Color.FromArgb(13,13,13), PanelInk=Color.FromArgb(33,33,33),
+        Sub=Color.FromArgb(180,180,180), Paper=Color.FromArgb(255,255,255),
+        Accent=Color.FromArgb(255,255,255), Cool=Color.FromArgb(190,190,190),
+        Dim=Color.FromArgb(48,48,48), Warm=Color.FromArgb(226,226,226);
     internal readonly ToolTip Help=new ToolTip{AutoPopDelay=10000,InitialDelay=400,ReshowDelay=200};
-    internal Window(string title,int w,int h)
+    internal Window(string title,int w,int h):base(false)
     {
-        SuspendLayout();
+        SuspendLayout();SetPalette();
         AutoScaleMode=AutoScaleMode.Dpi; AutoScaleDimensions=new SizeF(96,96);
-        Font=Face(10,false); FormBorderStyle=FormBorderStyle.FixedSingle;
+        Font=Face(10,false); FormBorderStyle=FormBorderStyle.None;
         MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         BackColor=Ink; ForeColor=Paper; Text=title; ClientSize=new Size(w,h);
         DoubleBuffered=true; KeyPreview=true;
+    }
+    readonly Timer entrance=new Timer{Interval=16};
+    float intro;
+    protected override void OnShown(EventArgs e){
+        base.OnShown(e);
+        entrance.Tick+=delegate{
+            intro=Math.Min(1,intro+.045f);Invalidate(new Rectangle(0,0,Width,(int)(74*dpi)));
+            if(intro>=1)entrance.Stop();
+        };
+        entrance.Start();
+    }
+    protected override void OnPaint(PaintEventArgs e){
+        base.OnPaint(e);
+        var g=e.Graphics;var st=g.Save();g.ScaleTransform(dpi,dpi);
+        float r=1-(1-intro)*(1-intro);
+        Brand.Draw(g,42,36,13+2*r,Paper,Color.FromArgb(16,163,127),r*1.3f);
+        if(intro<1)using(var p=new Pen(Color.FromArgb((int)(145*(1-r)),Paper),1.4f))g.DrawLine(p,29,67,29+(ClientSize.Width/dpi-58)*r,67);
+        g.Restore(st);
+    }
+    internal static void SetPalette(){
+        var light=Appearance.Light;
+        Ink=light?Color.White:Color.FromArgb(13,13,13);
+        PanelInk=light?Color.FromArgb(233,233,233):Color.FromArgb(33,33,33);
+        Paper=Accent=light?Color.FromArgb(13,13,13):Color.White;
+        Sub=Cool=light?Color.FromArgb(78,78,78):Color.FromArgb(180,180,180);
+        Dim=light?Color.FromArgb(212,212,212):Color.FromArgb(48,48,48);
+        Warm=light?Color.FromArgb(35,35,35):Color.FromArgb(226,226,226);
     }
     internal static Font Face(float pt,bool bold){return new Font("Microsoft YaHei UI",pt,bold?FontStyle.Bold:FontStyle.Regular);}
     internal T Add<T>(T c,int x,int y,int w,int h) where T:Control{
@@ -28,7 +55,7 @@ internal class Window : Form
             TextAlign=ContentAlignment.MiddleLeft,UseMnemonic=false},x,y,w,h);
     }
     internal Button B(string value,int x,int y,int w,int h,Action clicked,bool active=false){
-        var b=Add(new Button{Text=value,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,
+        var b=Add(new CrystalButton{Text=value,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,
           Font=Face(10,true),UseVisualStyleBackColor=false},x,y,w,h);
         b.FlatAppearance.BorderSize=0; Lit(b,active);
         b.Click+=delegate{clicked();}; return b;
@@ -36,10 +63,10 @@ internal class Window : Form
     internal static void Lit(Button b,bool active){
         b.BackColor=active?Accent:PanelInk;
         b.ForeColor=active?Ink:Paper;
-        b.FlatAppearance.MouseOverBackColor=active?Color.FromArgb(219,251,166):Dim;
+        b.FlatAppearance.MouseOverBackColor=active?(Appearance.Light?Color.FromArgb(43,43,43):Color.FromArgb(230,230,230)):Dim;
     }
     internal ComboBox Box(int x,int y,int w){
-        return Add(new ComboBox{BackColor=PanelInk,ForeColor=Paper,Font=Face(10,false),
+        return Add(new OutputSelector{BackColor=PanelInk,ForeColor=Paper,Font=Face(10,false),
           DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,IntegralHeight=true,MaxDropDownItems=14},x,y,w,30);
     }
     internal RangeBar Slider(string name,int x,int y,int w,int max,int value,Action onMove){
@@ -60,14 +87,14 @@ internal class Window : Form
             CenterToScreen();
         }
     }
-    protected override void Dispose(bool disposing){if(disposing)Help.Dispose();base.Dispose(disposing);}
+    protected override void Dispose(bool disposing){if(disposing){entrance.Dispose();Help.Dispose();}base.Dispose(disposing);}
 }
 internal sealed class RangeBar:Control
 {
     internal int Max=100;
     int cur;
     internal int Value{get{return cur;}set{int v=Math.Max(0,Math.Min(Max,value));if(cur!=v){cur=v;Invalidate();}}}
-    internal Action MoveValue,Commit;
+    internal Action MoveValue;
     internal bool Dragging;
     internal RangeBar(){
         DoubleBuffered=true; TabStop=true;Cursor=Cursors.Hand; AccessibleRole=AccessibleRole.Slider;
@@ -92,9 +119,12 @@ internal sealed class RangeBar:Control
     }
     protected override void OnMouseMove(MouseEventArgs e){if(Dragging)UpdateFrom(e.X);}
     protected override void OnMouseUp(MouseEventArgs e){
-        if(Dragging){Dragging=false;Capture=false;UpdateFrom(e.X);if(Commit!=null)Commit();}
+        if(Dragging){Dragging=false;Capture=false;UpdateFrom(e.X);}
     }
     protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture)Dragging=false;}
+    protected override void OnMouseWheel(MouseEventArgs e){
+        Value+=Math.Sign(e.Delta)*Math.Max(1,Max/100);if(MoveValue!=null)MoveValue();
+    }
     protected override bool IsInputKey(Keys k){
         return k==Keys.Left||k==Keys.Right||k==Keys.Home||k==Keys.End||base.IsInputKey(k);
     }
@@ -104,7 +134,7 @@ internal sealed class RangeBar:Control
           case Keys.Left: Value-=step;break;case Keys.Right:Value+=step;break;
           case Keys.Home: Value=0;break;case Keys.End:Value=Max;break; default:base.OnKeyDown(e);return;
         }
-        if(MoveValue!=null)MoveValue();if(Commit!=null)Commit();e.Handled=true;
+        if(MoveValue!=null)MoveValue();e.Handled=true;
     }
     protected override void OnGotFocus(EventArgs e){Invalidate();}
     protected override void OnLostFocus(EventArgs e){Invalidate();}

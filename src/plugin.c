@@ -17,9 +17,16 @@ _Static_assert(offsetof(Effect,replace)==120,"x64");
 typedef struct {
     int magic;LONG gen;float param[COUNT];float match;DWORD until;
     LONG ack,counter;int pid,fs;Meter meter;int isAudio;
+    Options scene; // 128..223
+    float correction[6],levels[16],confidence,guard,duck,corr,left,right; // 224..335
+    unsigned updates;int writeAt;
+    float features[14],est[6]; // 344..423
+    LONG serial;
+    float history[208][4]; // 428
 } Bus;
+_Static_assert(sizeof(Bus)<=4096 && offsetof(Bus,history)==428,"telemetry");
 _Static_assert(offsetof(Bus,ack)==80 && offsetof(Bus,isAudio)==124,"protocol");
-typedef struct {Effect e;Dsp d;volatile Bus *bus;LONG seen;int hostBypass,pid,isAudio;DWORD until;} Unit;
+typedef struct {Effect e;Dsp d;volatile Bus *bus;LONG seen;int hostBypass,pid,isAudio;DWORD until;Options opt;} Unit;
 static HMODULE module;
 BOOL WINAPI DllMain(HINSTANCE h,DWORD event,LPVOID arg){
     (void)arg;if(event==DLL_PROCESS_ATTACH)module=h;return TRUE;
@@ -44,27 +51,48 @@ static void attach(Unit *u){
 static void render(Effect *e,float **in,float **out,int n){
     Unit *u=(Unit*)e;volatile Bus *b=u->bus;Dsp *d=&u->d;
     if(n<=0||!out||!in||!out[0]||!out[1]||!in[0]||!in[1])return;
-    if(b&&b->magic==0x324f5246&&d->fs){
+    if(b&&b->magic==0x334f5246&&d->fs){
         LONG g=b->gen;
         if(!(g&1)&&g&&(!d->ready||g!=u->seen)){
             float p[COUNT];MemoryBarrier();
             for(int j=0;j<COUNT;j++)p[j]=b->param[j];
             float trim=b->match;DWORD until=b->until;
+            Options settings=b->scene;
             MemoryBarrier();
             if(g==b->gen){
                 if(u->hostBypass)p[ON]=0;
                 u->until=until;
                 d->dryTarget=(!u->hostBypass && isfinite(trim)&&trim>=.25f&&trim<=1)?trim:1;
                 if(!d->ready)d->dry=d->dryTarget;
+                u->opt=settings;
+                if(!isfinite(p[7])||p[7]<.5f){p[SOLO]=0;u->opt.solo=0;}
+                sceneSet(&d->scene,&d->brain,&u->opt);
                 target(d,p);u->seen=g;
             }
         }
         if(d->ready){
-            if(d->goal[SOLO]>0 && (LONG)(u->until-GetTickCount())<=0)d->goal[SOLO]=0;
+            if(d->goal[SOLO]>0 || u->opt.solo){
+                LONG left=(LONG)(u->until-GetTickCount());
+                if(left<=0 || left>10000){
+                    d->goal[SOLO]=0;u->opt.solo=0;sceneSet(&d->scene,&d->brain,&u->opt);
+                }
+            }
+            int previous=d->histIndex;
             Meter m;process(d,in[0],in[1],out[0],out[1],n,&m);
             if(u->isAudio||!b->isAudio){
+                InterlockedExchange(&b->serial,1);
+                for(int j=0;j<6;j++){b->correction[j]=d->brain.applied[j];b->est[j]=d->brain.est[j];}
+                for(int j=0;j<14;j++)b->features[j]=d->brain.signal.feature[j];
+                for(int j=0;j<16;j++)b->levels[j]=d->scene.meter[j]*m.mix;
+                b->confidence=d->brain.confidence;b->guard=d->brain.guard;b->duck=d->brain.duck*d->brain.from[2]*d->v[AUTO];
+                b->left=sqrtf(d->leftEnergy);b->right=sqrtf(d->rightEnergy);
+                b->corr=clip(d->cross/(b->left*b->right+1.e-12f),-1,1);
+                b->updates=d->brain.updates;
+                for(int j=previous;j!=d->histIndex;j=(j+1)%208)
+                    for(int k=0;k<4;k++)b->history[j][k]=d->history[j][k];
+                b->writeAt=d->histIndex;
                 b->fs=d->fs;b->meter=m;b->pid=u->pid;b->isAudio=u->isAudio;
-                b->ack=u->seen;InterlockedIncrement(&b->counter);
+                b->ack=u->seen;InterlockedIncrement(&b->counter);InterlockedExchange(&b->serial,0);
             }
             return;
         }
@@ -76,14 +104,14 @@ static intptr_t dispatch(Effect *e,int op,int idx,intptr_t val,void *ptr,float f
     switch(op){
         case 0: if(!u->bus)attach(u);return 1;
         case 1: if(u->bus)UnmapViewOfFile((void*)u->bus);free(u);return 1;
-        case 5: if(ptr)strcpy(ptr,"Front Row");return 1;
+        case 5: if(ptr)strcpy(ptr,"Xingren Live+");return 1;
         case 10: init(&u->d,(f>=32000&&f<=192000)?(int)(f+.5f):0);u->seen=0;return 1;
         case 11: case 12: case 71: case 72:return 1;
         case 35:return 1;
         case 44:u->hostBypass=val!=0;u->seen=0;return 1;
-        case 45: case 48: if(ptr)strcpy(ptr,"Front Row 2");return 1;
-        case 47:if(ptr)strcpy(ptr,"Front Row");return 1;
-        case 49:return 2000;
+        case 45: case 48: if(ptr)strcpy(ptr,"Xingren Live+");return 1;
+        case 47:if(ptr)strcpy(ptr,"Xingren Live+");return 1;
+        case 49:return 3000;
         case 58:return 2400;
         default:return 0;
     }
@@ -94,6 +122,6 @@ __declspec(dllexport) Effect *VSTPluginMain(Callback host){
     (void)host;
     Unit *u=calloc(1,sizeof(Unit));if(!u)return NULL;
     u->e=(Effect){.magic=0x56737450,.dispatch=dispatch,.old=render,.set=set,.get=get,.programs=1,.inputs=2,.outputs=2,
-        .flags=16,.ratio=1,.id=0x46725232,.version=2000,.replace=render};
+        .flags=16,.ratio=1,.id=0x46725233,.version=3000,.replace=render};
     init(&u->d,44100);return &u->e;
 }

@@ -15,7 +15,7 @@ internal sealed class Probe:IDisposable {
     float[] a=new float[8192],b=new float[8192];
     internal Probe(){
         try{
-            dir=Deploy.NewFolder(Path.GetTempPath());path=Path.Combine(dir,"FrontRow2.dll");
+            dir=Deploy.NewFolder(Path.GetTempPath());path=Path.Combine(dir,"FrontRow3.dll");
             Deploy.Extract(path,"effect",null);
             bus=new Bus(Path.ChangeExtension(path,"bus"),true);
             dll=LoadLibraryEx(path,IntPtr.Zero,0x800);

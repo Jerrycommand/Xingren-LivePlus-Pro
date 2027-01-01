@@ -3,7 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 using System.Threading;
-[assembly:AssemblyTitle("Front Row • Listening Test")]
+[assembly:AssemblyTitle("星稔 Live+ • Listening Test")]
 [assembly:AssemblyVersion("1.0.0.0")]
 
 /* This is a separate program. There is no DSP reference or track matching in it.
@@ -11,7 +11,7 @@ using System.Threading;
 internal sealed class Trial
 {
     readonly int device,section;
-    readonly bool swapped,mute;
+    readonly bool swapped,mute,legacy,personal;
     readonly float[][] tracks=new float[3][];
     readonly int[] heard=new int[3];
     readonly double[] weights=new double[3];
@@ -25,7 +25,9 @@ internal sealed class Trial
     public double Position;
     public float Peak;
     public int Loops;
-    public Trial(int deviceIndex,int group,bool swap,float volume,bool silent){
+    public Trial(int deviceIndex,int group,bool swap,float volume,bool silent,bool old,bool custom){
+        personal=custom;
+        legacy=old;
         device=deviceIndex;section=group;swapped=swap;Volume=volume;mute=silent;
         thread=new Thread(Run){IsBackground=true};
         thread.Start();
@@ -33,7 +35,7 @@ internal sealed class Trial
     float[] Read(string tag){
         string file=section.ToString("00")+"-"+tag+".wav";
         string path=Path.Combine(Path.GetDirectoryName(typeof(Trial).Assembly.Location),file);
-        if(!File.Exists(path))throw new FileNotFoundException("请把对照程序和九个 WAV 放在同一个目录。缺少 "+file);
+        if(!File.Exists(path))throw new FileNotFoundException("请把对照程序和十八个 WAV 放在同一个目录。缺少 "+file);
         using(Decoder decoder=new Decoder(path,fs)){
             float[] data=new float[fs*30];
             int n=decoder.Read(data,data.Length/2);
@@ -48,8 +50,8 @@ internal sealed class Trial
                 fs=output.Rate;length=fs*14;
                 smooth=1-Math.Exp(-1/(.003*fs));
                 tracks[0]=Read("Live");if(Stop)return;
-                var dry=Read("Dry");if(Stop)return;
-                var wet=Read("Stage");
+                var dry=Read(personal?"Mine":legacy?"Legacy":"Dry");if(Stop)return;
+                var wet=Read(personal?"Plus":"Stage");
                 tracks[1]=swapped?wet:dry;
                 tracks[2]=swapped?dry:wet;
                 weights[0]=1;Ready=true;
@@ -92,20 +94,23 @@ internal sealed class Compare:Window
     readonly bool silent;
     readonly Random rng=new Random();
     readonly int[] groups=new int[12],keys=new int[12];
-    readonly int[] score=new int[3];
+    readonly int[] score=new int[6];
     readonly System.Windows.Forms.Timer tick=new System.Windows.Forms.Timer{Interval=70};
     internal Trial player;
     internal int trial;
+    internal bool custom;
+    internal Button mode;
+    int Total{get{return custom?6:12;}}
     internal Button go,refBtn,a,b,preferA,preferB,tie;
     Label title,number,help;
     internal Label status;
     RangeBar volume;
     ComboBox devices;
-    internal Compare(bool mute):base("Front Row    /    等响度盲听",656,456){
+    internal Compare(bool mute):base("星稔 Live+    /    等响度盲听",656,456){
         silent=mute;
-        L("FRONT ROW",28,18,172,36,17,Paper,true);
-        L("等响度盲听",199,21,126,32,11,Accent,true);
-        number=L("12 轮  /  3 个片段",350,22,278,32,10,Cool,true);
+        L("星稔 Live+",65,18,142,36,15,Paper,true);
+        L("等响度盲听",208,21,126,32,11,Accent,true);
+        number=L("12 轮  /  3 个片段",328,21,261,32,10,Cool,true);
         number.TextAlign=System.Drawing.ContentAlignment.MiddleRight;
         Line(68,600);
         title=L("哪一版听起来更接近现场？",28,80,600,43,17,Paper,true);
@@ -113,7 +118,7 @@ internal sealed class Compare:Window
         refBtn=B("Live 参考    1",28,165,192,50,delegate{SelectTrack(0);});
         a=B("听 A    2",232,165,192,50,delegate{SelectTrack(1);});
         b=B("听 B    3",436,165,192,50,delegate{SelectTrack(2);});
-        status=L("戴好耳机，在下方选输出设备，低音量开始。",28,223,600,32,10,Cool);
+        status=L("请先将系统效果器设为原声旁路，避免二次处理。",28,223,600,32,10,Cool);
         preferA=B("A 更接近",28,266,192,40,delegate{Vote(1);});
         tie=B("听不出差别",232,266,192,40,delegate{Vote(0);});
         preferB=B("B 更接近",436,266,192,40,delegate{Vote(2);});
@@ -122,7 +127,15 @@ internal sealed class Compare:Window
         devices=Box(174,357,254);devices.DropDownWidth=410;
         L("音量",442,354,49,36,10,Sub);
         volume=Slider("音量",493,358,135,100,45,delegate{if(player!=null)player.Volume=volume.Value*.01f;});
-        L("同一时间点切换    /    每段 14 秒循环    /    空格暂停    /    最后统一揭晓",28,404,600,30,9,Sub);
+        mode=B("改测个人调音",28,404,153,34,delegate{
+            if(player!=null)return;
+            trial=0;custom=!custom;mode.Text=custom?"改测默认调音":"改测个人调音";
+            number.Text=custom?"个人调音    /    6 轮":"默认调音    /    12 轮";
+            title.Text="哪一版听起来更接近现场？";
+            help.Text=custom?"我的二代与现场+ 的盲测。各用制作试听包时的参数快照。":"原版、二代默认分别对比三代近场。先听参考，再听 A 和 B。";
+            go.Text="开始盲听";status.Text="请先将系统效果器设为原声旁路，避免二次处理。";
+        });
+        L("同一时间点切换    /    每段 14 秒    /    空格暂停    /    最后揭晓",198,404,432,34,9,Sub);
         try{devices.Items.AddRange(Wasapi.Devices());devices.SelectedIndex=0;}catch(Exception e){status.Text=e.Message;}
         EnableTracks(false);EnableVote(false);
         tick.Tick+=delegate{Poll();};tick.Start();
@@ -143,30 +156,30 @@ internal sealed class Compare:Window
     }
     void Randomize(){
         Array.Clear(score,0,score.Length);
-        for(int i=0;i<12;i++){groups[i]=1+i%3;keys[i]=i<6?1:2;}
-        for(int i=11;i>0;i--){
-            int j=rng.Next(i+1),t=groups[i];groups[i]=groups[j];groups[j]=t;
-            j=rng.Next(i+1);t=keys[i];keys[i]=keys[j];keys[j]=t;
+        for(int i=0;i<12;i++){groups[i]=1+i%3;keys[i]=i%6<3?1:2;}
+        for(int b=0;b<=6;b+=6)for(int i=b+5;i>b;i--){
+            int j=rng.Next(b,i+1),t=groups[i];groups[i]=groups[j];groups[j]=t;
+            t=keys[i];keys[i]=keys[j];keys[j]=t;
         }
     }
     void Toggle(){
         if(player!=null){player.Paused=!player.Paused;go.Text=player.Paused?"继续":"暂停";return;}
-        if(trial==0||trial==12){trial=0;Randomize();}
+        if(trial==0||trial==Total){trial=0;Randomize();}
         StartTrial();
     }
     void StartTrial(){
-        End();go.Text="暂停";devices.Enabled=false;
-        string[] parts={"主歌","第一段副歌","末段副歌"};
+        End();go.Text="暂停";mode.Enabled=false;devices.Enabled=false;
+        string[] parts={"Attention","New Jeans","Super Shy"};
         title.Text="哪一版听起来更接近现场？";
         help.Text="每轮先听 Live，再切到 A、B。留意鼓点起势、人声清晰度和空间远近。";
-        number.Text=string.Format("{0}    /    第 {1} 轮，共 12 轮",parts[groups[trial]-1],trial+1);
+        number.Text=string.Format("{0}    /    {1} · {2}",parts[groups[trial]-1],trial+1,Total);
         status.Text="正在载入三段对照…";
-        player=new Trial(Math.Max(0,devices.SelectedIndex),groups[trial],keys[trial]==1,volume.Value*.01f,silent);
+        player=new Trial(Math.Max(0,devices.SelectedIndex),groups[trial],keys[trial]==1,volume.Value*.01f,silent,trial>=6,custom);
         Lit(refBtn,true);
     }
     void Poll(){
         var p=player;if(p==null)return;
-        if(p.Done){status.Text=p.Error??"输出已停止";End();go.Text="重试";return;}
+        if(p.Done){status.Text=p.Error??"输出已停止";End();mode.Enabled=true;go.Text="重试";return;}
         if(!p.Ready)return;
         EnableTracks(true);EnableVote(p.Heard==7);
         string state=p.Paused?"暂停":p.Which==0?"Live":p.Which==1?"A":"B";
@@ -176,11 +189,17 @@ internal sealed class Compare:Window
     void Vote(int which){
         if(player==null||player.Heard!=7)return;
         int result=which==0?0:which==keys[trial]?1:2;
-        ++score[result];++trial;
-        if(trial<12){StartTrial();return;}
+        ++score[(trial<6?0:3)+result];++trial;
+        if(trial<Total){StartTrial();return;}
         End();
-        number.Text="12 轮已完成";title.Text=string.Format("处理版 {0} 次    原版 {1} 次    难分 {2} 次",score[1],score[2],score[0]);
-        help.Text="这是个人偏好记录。同一首歌反复听，无法代表其他曲目或其他耳机。";
+        mode.Enabled=true;
+        number.Text="12 轮已完成";title.Text=string.Format("三代 {0} 次    原版 {1} 次    难分 {2} 次",score[1],score[2],score[0]);
+        help.Text=string.Format("另六轮    三代 {0} 次    二代 {1} 次    难分 {2} 次。仅记录这三首歌的现场相似度选择。",score[4],score[5],score[3]);
+        if(custom){
+            number.Text="个人调音    /    6 轮已完成";
+            title.Text=string.Format("现场+ {0} 次    我的二代 {1} 次    难分 {2} 次",score[1],score[2],score[0]);
+            help.Text="同一组作品内的重复比较，只反映这次选择。";
+        }
         status.Text="还需留意长听时的疲劳、齿音和低频压迫。关闭后不保存选择。";
         go.Text="重新盲听";
     }

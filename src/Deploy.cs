@@ -8,14 +8,15 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Windows.Forms;
 internal static class Deploy {
-    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Front Row 2");
-    internal static string Dll {get{return Path.Combine(Root,"FrontRow2.dll");}}
+    internal static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Xingren Live+");
+    internal static string Dll {get{return Path.Combine(Root,"XingrenLive.dll");}}
+    internal static readonly string V2Dll=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Front Row 2","FrontRow2.dll");
     internal static string Data {get{return Path.ChangeExtension(Dll,"bus");}}
     internal const string Setup="EqualizerAPO-x64-1.4.2.exe",Source="EqualizerAPO-src-1.4.2.zip";
     internal const string SetupHash="7403BE7427BBE1936A40DDED082829B6E217FC4F5990FEE5CBA501F0AE055AFA";
     internal const string SourceHash="BACD5C78BE71F3AAAB010684AB39F0E5C1BBB45FCD75CBB92C103A145A731DC4";
     const string Demo="6DCCCE92C8FE2E244CF7440CF51B4163F87E57BD3DFBF8E2CE7F2636F53AEF91";
-    const string Start="# Front Row 2 BEGIN ",End="# Front Row 2 END";
+    const string Start="# Front Row 3 BEGIN ",End="# Front Row 3 END";
     internal static string Config {get{
         string d=Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\EqualizerAPO","ConfigPath",null) as string;
         return String.IsNullOrEmpty(d)?null:Path.Combine(d,"config.txt");
@@ -40,7 +41,7 @@ internal static class Deploy {
         if(Hash(File.ReadAllBytes(path))!=Hash(b))throw new IOException("写入校验失败");
     }
     internal static string NewFolder(string parent){
-        string path=Path.Combine(parent,"FrontRow-"+Guid.NewGuid().ToString("N").Substring(0,12));
+        string path=Path.Combine(parent,"XingrenLive-"+Guid.NewGuid().ToString("N").Substring(0,12));
         Directory.CreateDirectory(path);return path;
     }
     internal static string Export(string parent){
@@ -79,7 +80,7 @@ internal static class Deploy {
                 if(Directory.Exists(Root)&&Directory.GetFileSystemEntries(Root).Length==0)Directory.Delete(Root);
             }
             return 0;
-        }catch(Exception e){MessageBox.Show(e.Message,"Front Row · 系统组件");return 1;}
+        }catch(Exception e){MessageBox.Show(e.Message,"星稔 Live+ · 系统组件");return 1;}
     }
     internal static string Block(Guid id,string dll,bool sample){
         return Start+id.ToString("B")+(sample?" DEMO":"")+"\r\nDevice: "+id.ToString("B")+
@@ -91,6 +92,29 @@ internal static class Deploy {
         if(!File.Exists(path))return Guid.Empty;
         string t=ByteText.GetString(File.ReadAllBytes(path));int i=t.IndexOf(Start,StringComparison.Ordinal);
         Guid result;return i>=0&&t.Length>=i+Start.Length+38&&Guid.TryParse(t.Substring(i+Start.Length,38),out result)?result:Guid.Empty;
+    }
+    const string Old="# Front Row 2 BEGIN ",Hold="# FR3-RETURN ";
+    internal static Guid Previous(string path){
+        if(!File.Exists(path))return Guid.Empty;
+        var t=ByteText.GetString(File.ReadAllBytes(path));int i=t.IndexOf(Old,StringComparison.Ordinal);
+        Guid result;return i>=0&&t.Length>=i+Old.Length+38&&Guid.TryParse(t.Substring(i+Old.Length,38),out result)?result:Guid.Empty;
+    }
+    internal static string V2Block(Guid id,bool demo){
+        var t=Block(id,V2Dll,demo).Replace("# Front Row 3 ","# Front Row 2 ");
+        return ByteText.GetString(Encoding.UTF8.GetBytes(t));
+    }
+    static string Migrate(string s,bool suspend){
+        string find=suspend?Old:Hold;int i=s.IndexOf(find,StringComparison.Ordinal);
+        if(i<0)return s;
+        Guid g;
+        if(s.LastIndexOf(find,StringComparison.Ordinal)!=i||i+find.Length+38>s.Length||
+           !Guid.TryParse(s.Substring(i+find.Length,38),out g))throw new IOException("旧版配置不明确，保留现状。");
+        bool demo=s.Substring(i).StartsWith(find+g.ToString("B")+" DEMO",StringComparison.Ordinal);
+        string a=V2Block(g,demo),b=Hold+g.ToString("B")+(demo?" DEMO":"")+"\r\n";
+        string target=suspend?a:b;
+        if((i>0&&s[i-1]!='\n')||!s.Substring(i).StartsWith(target,StringComparison.Ordinal))
+            throw new IOException("二代配置已被手工修改，请先检查配置文件。");
+        return s.Remove(i,target.Length).Insert(i,suspend?b:a);
     }
     internal static byte[] Edit(byte[] old,Guid id,string dll){
         string s=ByteText.GetString(old);
@@ -108,8 +132,14 @@ internal static class Deploy {
             if(s.Contains(Start)||s.Contains(End))throw new IOException("配置块重复");
             if(demo)s=ByteText.GetString(Payload("demo"))+s;
         }
-        if(id!=Guid.Empty){
+        if(id==Guid.Empty){
+            if(i>=0)s=Migrate(s,false);
+        }else{
+            if(s.Contains(Hold)&&(i<0||s.Contains(Old)))throw new IOException("旧版还原标记冲突，已保留配置。");
+            s=Migrate(s,true);
             if(s.IndexOf("FrontRow2.dll",StringComparison.OrdinalIgnoreCase)>=0)
+                throw new IOException("检测到额外的二代插件加载行。已取消接入，避免双重处理。");
+            if(s.IndexOf("XingrenLive.dll",StringComparison.OrdinalIgnoreCase)>=0)
                 throw new IOException("已有手动加载项，为防止重复处理请先移除。");
             bool demo=Hash(ByteText.GetBytes(s))==Demo;
             if(demo)s="";
